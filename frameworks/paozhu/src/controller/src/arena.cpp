@@ -1,4 +1,5 @@
 #include "httppeer.h"
+#include "arena_static_cache.hpp"
 
 #include <asio/steady_timer.hpp>
 #include <asio/this_coro.hpp>
@@ -494,22 +495,14 @@ bool safe_filename(const std::string &name)
     return true;
 }
 
-// 整文件读入内存；不存在 / 非普通文件 / 读失败返回 false。
-static bool read_whole_file(const std::string &path, std::string &body)
+bool read_whole_file(const std::string &path, std::string &body)
 {
-    struct stat st {};
-    if (::stat(path.c_str(), &st) != 0 || (st.st_mode & S_IFREG) == 0)
+    const auto blob = http::arena::load_static_file(path);
+    if (!blob)
     {
         return false;
     }
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open())
-    {
-        return false;
-    }
-    body.resize(static_cast<std::size_t>(st.st_size));
-    in.read(&body[0], static_cast<std::streamsize>(st.st_size));
-    body.resize(static_cast<std::size_t>(in.gcount()));
+    body = blob->content;
     return true;
 }
 
@@ -668,8 +661,7 @@ asio::awaitable<std::string> arena_static(std::shared_ptr<httppeer> peer)
         co_return "";
     }
 
-    // 每请求直接读盘：文件小，预热后全在 page cache，没有真实
-    // 磁盘 IO；无缓存、无锁，磁盘改动即时生效。
+    // 线程私有内容缓存；命中后仍用一次 stat 校验 mtime/size，文件变化即时生效。
     // 原始文件必须存在，再按客户端偏好 br → gz → 源文件依次尝试。
     const std::string base = "/data/static/" + filename;
     struct stat base_stat {};

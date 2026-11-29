@@ -203,8 +203,9 @@ wait_listeners() {
 }
 
 # ── Lazy-cache warmup ────────────────────────────────────────────────────
-# arena.cpp 懒加载静态文件：首次 miss 时把存在的源文件/.gz/.br 变体全部
-# 读入全局 hash 表缓存。预热一次后 h2load 进来全部 hit，零 fopen/fread。
+# arena.cpp 懒加载静态文件：首次 miss 时把源文件/.gz/.br 变体读入线程私有
+# hash 表缓存。预热让处理监听端口的服务线程提前加载常用变体；未预热线程
+# 首次请求仍会懒加载，后续请求命中内存。
 # Accept-Encoding 与 h2load 一致（br;q=1, gzip;q=0.8），让预热 curl 本身
 # 也走 br 命中路径。
 warm_static() {
