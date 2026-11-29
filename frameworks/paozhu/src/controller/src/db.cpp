@@ -7,6 +7,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -135,48 +136,47 @@ namespace
         out.push_back('"');
     }
 
-    // 结果集池：data / row_offsets / 列名向量的容量跨请求复用，数据本身不缓存。
-    // 每个在途请求独占一个对象（同一 ioc 上多个请求的续体可能交错，共用会互相覆盖）。
-    class result_set_pool
+    // 协程可能在不同线程续跑，池必须跨线程同步。
+    class wire_result_set_pool
     {
       public:
-        orm::pg_result_set &acquire()
+        orm::pg_wire_result &acquire()
         {
+            std::lock_guard lock(mutex_);
             if (free_.empty())
             {
-                all_.push_back(std::make_unique<orm::pg_result_set>());
+                all_.push_back(std::make_unique<orm::pg_wire_result>());
                 free_.push_back(all_.back().get());
             }
-            orm::pg_result_set *rs = free_.back();
+            orm::pg_wire_result *rs = free_.back();
             free_.pop_back();
             return *rs;
         }
-        void release(orm::pg_result_set &rs) noexcept
+        void release(orm::pg_wire_result &rs) noexcept
         {
             rs.clear();
+            std::lock_guard lock(mutex_);
             free_.push_back(&rs);
         }
 
       private:
-        std::vector<std::unique_ptr<orm::pg_result_set>> all_;
-        std::vector<orm::pg_result_set *> free_;
+        std::mutex mutex_;
+        std::vector<std::unique_ptr<orm::pg_wire_result>> all_;
+        std::vector<orm::pg_wire_result *> free_;
     };
 
-    result_set_pool &thread_result_sets()
+    wire_result_set_pool &wire_result_sets()
     {
-        // 协程在同一 ioc 线程上恢复（per_ioc_thread_num=1），池不需要加锁。
-        thread_local result_set_pool pool;
+        static wire_result_set_pool pool;
         return pool;
     }
 
-    // 参数组池：vector 容量跨请求复用。注意不能直接 thread_local 覆写一个 vector——
-    // 驱动的重试路径（statement 丢失→重 Parse）会在挂起之后再读一次 params，
-    // 交错请求会互相覆盖；必须像结果集那样独占租用到协程结束。
     class params_pool
     {
       public:
         std::vector<http::obj_val> &acquire()
         {
+            std::lock_guard lock(mutex_);
             if (free_.empty())
             {
                 all_.push_back(std::make_unique<std::vector<http::obj_val>>());
@@ -189,17 +189,19 @@ namespace
         void release(std::vector<http::obj_val> &v) noexcept
         {
             v.clear();
+            std::lock_guard lock(mutex_);
             free_.push_back(&v);
         }
 
       private:
+        std::mutex mutex_;
         std::vector<std::unique_ptr<std::vector<http::obj_val>>> all_;
         std::vector<std::vector<http::obj_val> *> free_;
     };
 
-    params_pool &thread_params()
+    params_pool &request_params()
     {
-        thread_local params_pool pool;
+        static params_pool pool;
         return pool;
     }
 
@@ -218,19 +220,19 @@ namespace
         params_pool &pool_;
     };
 
-    class result_set_guard
+    class wire_result_set_guard
     {
       public:
         // 初始化顺序与成员声明一致（rs 在前），避免 -Wreorder；两者都只用到入参 pool。
-        explicit result_set_guard(result_set_pool &pool) : rs(pool.acquire()), pool_(pool) {}
-        ~result_set_guard() { pool_.release(rs); }
-        result_set_guard(const result_set_guard &)            = delete;
-        result_set_guard &operator=(const result_set_guard &) = delete;
+        explicit wire_result_set_guard(wire_result_set_pool &pool) : rs(pool.acquire()), pool_(pool) {}
+        ~wire_result_set_guard() { pool_.release(rs); }
+        wire_result_set_guard(const wire_result_set_guard &)            = delete;
+        wire_result_set_guard &operator=(const wire_result_set_guard &) = delete;
 
-        orm::pg_result_set &rs;
+        orm::pg_wire_result &rs;
 
       private:
-        result_set_pool &pool_;
+        wire_result_set_pool &pool_;
     };
 
     void render_fortunes(std::string &out, std::vector<fortune_view> &rows)
@@ -259,7 +261,7 @@ namespace
 namespace http
 {
 //@urlpath(null,async-db)
-asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
+asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
 {
     peer->type("application/json");
 
@@ -275,16 +277,16 @@ asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
 
     // 预处理：参数绑定，驱动按连接缓存 statement，池化连接跨请求复用 warm 路径。
     // PG 直接用 $n 占位符，框架不再做 ? -> $n 转换。
-    // params 从线程本地池租用（容量复用），协程结束才归还——重试路径挂起后还要读它。
+    // params 从跨线程池租用（容量复用），协程结束才归还——重试路径挂起后还要读它。
     const std::string &sql = SQL_ITEMS_BY_PRICE;
-    params_guard leased_params(thread_params());
+    params_guard leased_params(request_params());
     std::vector<http::obj_val> &params = leased_params.params;
     params.emplace_back(min_price);
     params.emplace_back(max_price);
     params.emplace_back(limit);
 
     // 整取：先把所有行读进结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
-    // 结果集来自线程本地池，缓冲区容量跨请求复用；行数据本身不缓存。
+    // 结果集来自跨线程池，缓冲区容量跨请求复用；行数据本身不缓存。
     constexpr int kColumnCount = 9;
     std::string &out       = peer->output;
     out.clear();
@@ -294,10 +296,11 @@ asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
     try
     {
         auto link = make_pg_conn();
-        result_set_guard result(thread_result_sets());
-        orm::pg_result_set &rs = result.rs;
+        wire_result_set_guard result(wire_result_sets());
+        orm::pg_wire_result &rs = result.rs;
+        orm::pg_prepared_weak_ptr used;
 
-        co_await link->async_query_prepared_all(sql, params, rs);
+        co_await link->async_query_prepared_wire_all(sql, params, {}, rs, used);
         if (link->iserror || !link->error_msg.empty())
         {
             respond_db_error(peer, "database query failed");
@@ -391,7 +394,7 @@ asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
 }
 
 //@urlpath(null,fortunes)
-asio::awaitable<std::string> arena_fortunes(std::shared_ptr<httppeer> peer)
+asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
 {
     peer->type("text/html; charset=utf-8");
 
@@ -400,10 +403,11 @@ asio::awaitable<std::string> arena_fortunes(std::shared_ptr<httppeer> peer)
     try
     {
         auto link = make_pg_conn();
-        result_set_guard result(thread_result_sets());
-        orm::pg_result_set &rs = result.rs;
+        wire_result_set_guard result(wire_result_sets());
+        orm::pg_wire_result &rs = result.rs;
+        orm::pg_prepared_weak_ptr used;
 
-        co_await link->async_query_prepared_all(SQL_FORTUNES, {}, rs);
+        co_await link->async_query_prepared_wire_all(SQL_FORTUNES, {}, {}, rs, used);
         if (link->iserror || !link->error_msg.empty())
         {
             respond_db_error(peer, "database query failed");
