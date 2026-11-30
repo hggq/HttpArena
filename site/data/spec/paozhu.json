@@ -5,7 +5,7 @@
     "h1": {
       "tool": "http11probe",
       "version": "d50d818",
-      "passed": 153,
+      "passed": 152,
       "total": 159,
       "warnings": 12,
       "failed": [
@@ -16,6 +16,14 @@
           "got": "404, connection left open",
           "rfc": "RFC 9112 \u00a73.2.4",
           "level": "Must"
+        },
+        {
+          "id": "COMP-REQUEST-LINE-TAB",
+          "test": "Tab as request-line delimiter \u2014 SHOULD reject but MAY parse on whitespace",
+          "expected": "400 or 2xx; close/timeout = warn",
+          "got": "501, connection closed",
+          "rfc": "RFC 9112 \u00a73",
+          "level": "Should"
         },
         {
           "id": "COMP-SPACE-IN-TARGET",
@@ -64,24 +72,17 @@
       "total": 146,
       "failed": [
         {
-          "id": "http2/5.1/8",
-          "test": "closed: Sends a DATA frame after sending RST_STREAM frame",
-          "expected": "GOAWAY Frame (Error Code: STREAM_CLOSED) or RST_STREAM Frame (Error Code: STREAM_CLOSED) or Connection closed",
-          "got": "WINDOW_UPDATE Frame (length:4, flags:0x00, stream_id:0)"
+          "id": "http2/3.5/2",
+          "test": "Sends invalid connection preface",
+          "expected": "GOAWAY Frame (Error Code: PROTOCOL_ERROR) or Connection closed",
+          "got": "Error: unexpected EOF"
         }
       ],
       "listeners": {
         "tls": {
-          "passed": 145,
+          "passed": 146,
           "total": 146,
-          "failed": [
-            {
-              "id": "http2/5.1/8",
-              "test": "closed: Sends a DATA frame after sending RST_STREAM frame",
-              "expected": "GOAWAY Frame (Error Code: STREAM_CLOSED) or RST_STREAM Frame (Error Code: STREAM_CLOSED) or Connection closed",
-              "got": "WINDOW_UPDATE Frame (length:4, flags:0x00, stream_id:0)"
-            }
-          ]
+          "failed": []
         },
         "h2c": {
           "passed": 145,
