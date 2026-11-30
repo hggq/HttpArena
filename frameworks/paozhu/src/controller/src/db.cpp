@@ -6,13 +6,10 @@
 #include <array>
 #include <charconv>
 #include <cstdint>
-#include <cstring>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace
@@ -64,7 +61,7 @@ namespace
         return link;
     }
 
-    // 行视图：message 指向请求结果集缓冲区，排序和渲染期间不拷贝。
+    // 行视图：message 指向结果集缓冲区，排序和渲染期间不拷贝。
     struct fortune_view
     {
         long long id = 0;
@@ -94,7 +91,7 @@ namespace
         std::size_t offset = 2;
         for (auto &field : fields)
         {
-            if (payload.size() - offset < 4)
+            if (offset > payload.size() || payload.size() - offset < 4)
             {
                 return false;
             }
@@ -109,7 +106,7 @@ namespace
             }
             else
             {
-                if (length > payload.size() - offset)
+                if (length == 0xFFFFFFFEu || length > payload.size() - offset)
                 {
                     return false;
                 }
@@ -134,6 +131,48 @@ namespace
         return true;
     }
 
+    bool read_integer(std::string_view field, std::uint16_t format, std::int64_t &value)
+    {
+        if (format == 1)
+        {
+            return read_int4(field, value);
+        }
+        if (format != 0)
+        {
+            return false;
+        }
+        const auto result = std::from_chars(field.data(), field.data() + field.size(), value);
+        return result.ec == std::errc{} && result.ptr == field.data() + field.size();
+    }
+
+    bool read_boolean(std::string_view field, std::uint16_t format, bool &value)
+    {
+        if (format == 1)
+        {
+            if (field.size() != 1)
+            {
+                return false;
+            }
+            value = field[0] != 0;
+            return true;
+        }
+        if (format != 0)
+        {
+            return false;
+        }
+        if (field == "t" || field == "true" || field == "1")
+        {
+            value = true;
+            return true;
+        }
+        if (field == "f" || field == "false" || field == "0")
+        {
+            value = false;
+            return true;
+        }
+        return false;
+    }
+
     void append_int(std::string &out, std::int64_t value)
     {
         char buffer[32];
@@ -143,17 +182,10 @@ namespace
 
     void append_json_string(std::string &out, std::string_view value)
     {
-        static constexpr char hex[] = "0123456789abcdef";
+        static const char *hex = "0123456789abcdef";
         out.push_back('"');
-        std::size_t start = 0;
-        for (std::size_t i = 0; i < value.size(); ++i)
+        for (unsigned char ch : value)
         {
-            const auto ch = static_cast<unsigned char>(value[i]);
-            if (ch >= 0x20 && ch != '"' && ch != '\\')
-            {
-                continue;
-            }
-            out.append(value.data() + start, i - start);
             switch (ch)
             {
                 case '"':  out += "\\\""; break;
@@ -164,13 +196,18 @@ namespace
                 case '\r': out += "\\r"; break;
                 case '\t': out += "\\t"; break;
                 default:
-                    out += "\\u00";
-                    out.push_back(hex[ch >> 4]);
-                    out.push_back(hex[ch & 0x0F]);
+                    if (ch < 0x20)
+                    {
+                        out += "\\u00";
+                        out.push_back(hex[ch >> 4]);
+                        out.push_back(hex[ch & 0x0F]);
+                    }
+                    else
+                    {
+                        out.push_back(static_cast<char>(ch));
+                    }
             }
-            start = i + 1;
         }
-        out.append(value.data() + start, value.size() - start);
         out.push_back('"');
     }
 
@@ -230,12 +267,10 @@ namespace
             return a.message < b.message;  // byte-ordinal, same as std::string::compare
         });
 
-        static constexpr std::string_view prefix =
-            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>"
-            "<body><table><tr><th>id</th><th>message</th></tr>";
         out.clear();
         out.reserve(rows.size() * 140 + 256);
-        out.append(prefix);
+        out += "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>";
+        out += "<body><table><tr><th>id</th><th>message</th></tr>";
         for (const fortune_view &r : rows)
         {
             out += "<tr><td>";
@@ -275,7 +310,7 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
     params.emplace_back(max_price);
     params.emplace_back(limit);
 
-    // 整取：先把所有行读进请求结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
+    // 整取：先把所有行读进结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
     constexpr int kColumnCount = 9;
     std::string &out       = peer->output;
     out.clear();
@@ -295,25 +330,28 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
             co_return "";
         }
 
-        // 列名、类型或格式不符直接 503，避免按错位渲染。
         static constexpr const char *expect[kColumnCount] = {
             "id", "name", "category", "price", "quantity",
             "active", "tags", "rating_score", "rating_count"};
         static constexpr std::array<std::uint32_t, kColumnCount> oids = {
             23, 25, 25, 23, 23, 16, 3802, 23, 23};
-        static constexpr std::array<std::uint16_t, kColumnCount> formats = {1, 0, 0, 1, 1, 1, 0, 1, 1};
-        if (rs.col_names.size() != oids.size() || rs.col_oids.size() != oids.size() || rs.col_formats.size() != formats.size() ||
-            !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
-            !std::equal(rs.col_formats.begin(), rs.col_formats.end(), formats.begin()))
+        static constexpr std::array<bool, kColumnCount> binary_capable = {
+            true, false, false, true, true, true, false, true, true};
+        if (rs.col_names.size() != static_cast<std::size_t>(kColumnCount) ||
+            rs.col_oids.size() != static_cast<std::size_t>(kColumnCount) ||
+            rs.col_formats.size() != static_cast<std::size_t>(kColumnCount))
         {
-            respond_db_error(peer, "database query failed");
+            respond_db_error(peer, "database query failed: schema");
             co_return "";
         }
         for (int i = 0; i < kColumnCount; ++i)
         {
-            if (rs.col_names[(std::size_t)i] != expect[i])
+            const std::size_t col = static_cast<std::size_t>(i);
+            const std::uint16_t format = rs.col_formats[col];
+            if (rs.col_names[col] != expect[i] || rs.col_oids[col] != oids[col] ||
+                (format != 0 && (!binary_capable[col] || format != 1)))
             {
-                respond_db_error(peer, "database query failed");
+                respond_db_error(peer, "database query failed: schema");
                 co_return "";
             }
         }
@@ -324,21 +362,23 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
         {
             if (!row_fields(rs.row_payload(i), fields))
             {
-                respond_db_error(peer, "database query failed");
+                respond_db_error(peer, "database query failed: row payload");
                 co_return "";
             }
             for (int col : {0, 3, 4, 7, 8})
             {
-                if (!read_int4(fields[(std::size_t)col], numbers[(std::size_t)col]))
+                if (!read_integer(fields[static_cast<std::size_t>(col)],
+                                  rs.col_formats[static_cast<std::size_t>(col)],
+                                  numbers[static_cast<std::size_t>(col)]))
                 {
-                    respond_db_error(peer, "database query failed");
+                    respond_db_error(peer, "database query failed: integer");
                     co_return "";
                 }
             }
-            if (fields[5].size() != 1 || (fields[6].size() > 1 &&
-                (fields[6].front() != '[' || fields[6].back() != ']')))
+            bool active = false;
+            if (!read_boolean(fields[5], rs.col_formats[5], active))
             {
-                respond_db_error(peer, "database query failed");
+                respond_db_error(peer, "database query failed: boolean");
                 co_return "";
             }
             if (i > 0)
@@ -356,11 +396,13 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
             out += ",\"quantity\":";
             append_int(out, numbers[4]);
             out += ",\"active\":";
-            out += fields[5][0] != 0 ? "true" : "false";
+            out += active ? "true" : "false";
             out += ",\"tags\":";
-            if (fields[6].size() > 1)
+            // jsonb arrives as a JSON array in text form; keep it verbatim.
+            const std::string_view tags = fields[6];
+            if (tags.size() > 1 && tags.front() == '[' && tags.back() == ']')
             {
-                out += fields[6];
+                out += tags;
             }
             else
             {
@@ -406,12 +448,13 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
             co_return "";
         }
         static constexpr std::array<std::uint32_t, 2> oids = {23, 25};
-        static constexpr std::array<std::uint16_t, 2> formats = {1, 0};
         if (rs.col_names.size() != 2 || rs.col_oids.size() != 2 || rs.col_formats.size() != 2 ||
+            rs.col_names[0] != "id" || rs.col_names[1] != "message" ||
             !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
-            !std::equal(rs.col_formats.begin(), rs.col_formats.end(), formats.begin()) || rs.row_count() == 0)
+            (rs.col_formats[0] != 0 && rs.col_formats[0] != 1) || rs.col_formats[1] != 0 ||
+            rs.row_count() == 0)
         {
-            respond_db_error(peer, "database query failed");
+            respond_db_error(peer, "database query failed: schema or empty fortune");
             co_return "";
         }
 
@@ -422,9 +465,14 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
         for (std::size_t i = 0; i < rs.row_count(); ++i)
         {
             std::int64_t id = 0;
-            if (!row_fields(rs.row_payload(i), fields) || !read_int4(fields[0], id))
+            if (!row_fields(rs.row_payload(i), fields))
             {
-                respond_db_error(peer, "database query failed");
+                respond_db_error(peer, "database query failed: fortune row payload");
+                co_return "";
+            }
+            if (!read_integer(fields[0], rs.col_formats[0], id))
+            {
+                respond_db_error(peer, "database query failed: fortune integer");
                 co_return "";
             }
             rows.push_back(fortune_view{id, fields[1]});
