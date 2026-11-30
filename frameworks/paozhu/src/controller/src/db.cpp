@@ -3,6 +3,8 @@
 #include "func.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -62,7 +64,7 @@ namespace
         return link;
     }
 
-    // 行视图：message 指向结果集缓冲区，排序和渲染期间不拷贝。
+    // 行视图：message 指向请求结果集缓冲区，排序和渲染期间不拷贝。
     struct fortune_view
     {
         long long id = 0;
@@ -76,41 +78,82 @@ namespace
         peer->output = std::string(message);
     }
 
-    // Binary PG rows: int2/int4/int8/bool arrive as int64_t, oid as uint64_t,
-    // float4/float8 as double, numeric as a text view; everything not in the
-    // driver's binary-decodable set (text/varchar/jsonb/...) arrives as text.
-    long long variant_int(const orm::col_value_variant &value)
+    template <std::size_t N>
+    bool row_fields(std::string_view payload, std::array<std::string_view, N> &fields)
     {
-        if (const auto *p = std::get_if<int64_t>(&value))
+        if (payload.size() < 2)
         {
-            return static_cast<long long>(*p);
+            return false;
         }
-        if (const auto *p = std::get_if<uint64_t>(&value))
+        const auto columns = static_cast<std::size_t>(static_cast<unsigned char>(payload[0])) << 8 |
+                             static_cast<unsigned char>(payload[1]);
+        if (columns != fields.size())
         {
-            return static_cast<long long>(*p);
+            return false;
         }
-        if (const auto *p = std::get_if<double>(&value))
+        std::size_t offset = 2;
+        for (auto &field : fields)
         {
-            return static_cast<long long>(*p);
+            if (payload.size() - offset < 4)
+            {
+                return false;
+            }
+            const auto *bytes = reinterpret_cast<const unsigned char *>(payload.data() + offset);
+            const std::uint32_t length = static_cast<std::uint32_t>(bytes[0]) << 24 |
+                                         static_cast<std::uint32_t>(bytes[1]) << 16 |
+                                         static_cast<std::uint32_t>(bytes[2]) << 8 | bytes[3];
+            offset += 4;
+            if (length == 0xFFFFFFFFu)
+            {
+                field = {};
+            }
+            else
+            {
+                if (length > payload.size() - offset)
+                {
+                    return false;
+                }
+                field = payload.substr(offset, length);
+                offset += length;
+            }
         }
-        return 0;
+        return offset == payload.size();
     }
 
-    std::string_view variant_text(const orm::col_value_variant &value)
+    bool read_int4(std::string_view field, std::int64_t &value)
     {
-        if (const auto *p = std::get_if<std::string_view>(&value))
+        if (field.size() != 4)
         {
-            return *p;
+            return false;
         }
-        return {};
+        const auto *bytes = reinterpret_cast<const unsigned char *>(field.data());
+        const std::uint32_t bits = static_cast<std::uint32_t>(bytes[0]) << 24 |
+                                   static_cast<std::uint32_t>(bytes[1]) << 16 |
+                                   static_cast<std::uint32_t>(bytes[2]) << 8 | bytes[3];
+        value = static_cast<std::int32_t>(bits);
+        return true;
+    }
+
+    void append_int(std::string &out, std::int64_t value)
+    {
+        char buffer[32];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+        out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
     }
 
     void append_json_string(std::string &out, std::string_view value)
     {
-        static const char *hex = "0123456789abcdef";
+        static constexpr char hex[] = "0123456789abcdef";
         out.push_back('"');
-        for (unsigned char ch : value)
+        std::size_t start = 0;
+        for (std::size_t i = 0; i < value.size(); ++i)
         {
+            const auto ch = static_cast<unsigned char>(value[i]);
+            if (ch >= 0x20 && ch != '"' && ch != '\\')
+            {
+                continue;
+            }
+            out.append(value.data() + start, i - start);
             switch (ch)
             {
                 case '"':  out += "\\\""; break;
@@ -121,54 +164,14 @@ namespace
                 case '\r': out += "\\r"; break;
                 case '\t': out += "\\t"; break;
                 default:
-                    if (ch < 0x20)
-                    {
-                        out += "\\u00";
-                        out.push_back(hex[ch >> 4]);
-                        out.push_back(hex[ch & 0x0F]);
-                    }
-                    else
-                    {
-                        out.push_back(static_cast<char>(ch));
-                    }
+                    out += "\\u00";
+                    out.push_back(hex[ch >> 4]);
+                    out.push_back(hex[ch & 0x0F]);
             }
+            start = i + 1;
         }
+        out.append(value.data() + start, value.size() - start);
         out.push_back('"');
-    }
-
-    // 协程可能在不同线程续跑，池必须跨线程同步。
-    class wire_result_set_pool
-    {
-      public:
-        orm::pg_wire_result &acquire()
-        {
-            std::lock_guard lock(mutex_);
-            if (free_.empty())
-            {
-                all_.push_back(std::make_unique<orm::pg_wire_result>());
-                free_.push_back(all_.back().get());
-            }
-            orm::pg_wire_result *rs = free_.back();
-            free_.pop_back();
-            return *rs;
-        }
-        void release(orm::pg_wire_result &rs) noexcept
-        {
-            rs.clear();
-            std::lock_guard lock(mutex_);
-            free_.push_back(&rs);
-        }
-
-      private:
-        std::mutex mutex_;
-        std::vector<std::unique_ptr<orm::pg_wire_result>> all_;
-        std::vector<orm::pg_wire_result *> free_;
-    };
-
-    wire_result_set_pool &wire_result_sets()
-    {
-        static wire_result_set_pool pool;
-        return pool;
     }
 
     class params_pool
@@ -220,21 +223,6 @@ namespace
         params_pool &pool_;
     };
 
-    class wire_result_set_guard
-    {
-      public:
-        // 初始化顺序与成员声明一致（rs 在前），避免 -Wreorder；两者都只用到入参 pool。
-        explicit wire_result_set_guard(wire_result_set_pool &pool) : rs(pool.acquire()), pool_(pool) {}
-        ~wire_result_set_guard() { pool_.release(rs); }
-        wire_result_set_guard(const wire_result_set_guard &)            = delete;
-        wire_result_set_guard &operator=(const wire_result_set_guard &) = delete;
-
-        orm::pg_wire_result &rs;
-
-      private:
-        wire_result_set_pool &pool_;
-    };
-
     void render_fortunes(std::string &out, std::vector<fortune_view> &rows)
     {
         rows.push_back(fortune_view{0, "Additional fortune added at request time."});
@@ -242,14 +230,16 @@ namespace
             return a.message < b.message;  // byte-ordinal, same as std::string::compare
         });
 
+        static constexpr std::string_view prefix =
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>"
+            "<body><table><tr><th>id</th><th>message</th></tr>";
         out.clear();
         out.reserve(rows.size() * 140 + 256);
-        out += "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>";
-        out += "<body><table><tr><th>id</th><th>message</th></tr>";
+        out.append(prefix);
         for (const fortune_view &r : rows)
         {
             out += "<tr><td>";
-            out += std::to_string(r.id);
+            append_int(out, r.id);
             out += "</td><td>";
             http::html_escape(out, r.message);
             out += "</td></tr>";
@@ -285,8 +275,7 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
     params.emplace_back(max_price);
     params.emplace_back(limit);
 
-    // 整取：先把所有行读进结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
-    // 结果集来自跨线程池，缓冲区容量跨请求复用；行数据本身不缓存。
+    // 整取：先把所有行读进请求结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
     constexpr int kColumnCount = 9;
     std::string &out       = peer->output;
     out.clear();
@@ -296,8 +285,7 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
     try
     {
         auto link = make_pg_conn();
-        wire_result_set_guard result(wire_result_sets());
-        orm::pg_wire_result &rs = result.rs;
+        orm::pg_wire_result rs;
         orm::pg_prepared_weak_ptr used;
 
         co_await link->async_query_prepared_wire_all(sql, params, {}, rs, used);
@@ -307,41 +295,48 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
             co_return "";
         }
 
-        // 列位置按列名解析一次；列数或列名不符直接 503，避免按错位渲染。
+        // 列名、类型或格式不符直接 503，避免按错位渲染。
         static constexpr const char *expect[kColumnCount] = {
             "id", "name", "category", "price", "quantity",
             "active", "tags", "rating_score", "rating_count"};
-        int col[kColumnCount] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
-        if (rs.col_names.size() != static_cast<std::size_t>(kColumnCount))
+        static constexpr std::array<std::uint32_t, kColumnCount> oids = {
+            23, 25, 25, 23, 23, 16, 3802, 23, 23};
+        static constexpr std::array<std::uint16_t, kColumnCount> formats = {1, 0, 0, 1, 1, 1, 0, 1, 1};
+        if (rs.col_names.size() != oids.size() || rs.col_oids.size() != oids.size() || rs.col_formats.size() != formats.size() ||
+            !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
+            !std::equal(rs.col_formats.begin(), rs.col_formats.end(), formats.begin()))
         {
             respond_db_error(peer, "database query failed");
             co_return "";
         }
-        for (int e = 0; e < kColumnCount; ++e)
+        for (int i = 0; i < kColumnCount; ++i)
         {
-            for (int i = 0; i < kColumnCount; ++i)
-            {
-                if (rs.col_names[(std::size_t)i] == expect[e])
-                {
-                    col[e] = i;
-                    break;
-                }
-            }
-            if (col[e] < 0)
+            if (rs.col_names[(std::size_t)i] != expect[i])
             {
                 respond_db_error(peer, "database query failed");
                 co_return "";
             }
         }
 
-        std::vector<orm::col_value_variant> values;
-        std::vector<std::string> backing;
-        values.reserve(kColumnCount);
+        std::array<std::string_view, kColumnCount> fields;
+        std::array<std::int64_t, kColumnCount> numbers{};
         for (std::size_t i = 0; i < rs.row_count(); ++i)
         {
-            values.clear();
-            backing.clear();
-            if (!rs.decode_row(i, values, backing))
+            if (!row_fields(rs.row_payload(i), fields))
+            {
+                respond_db_error(peer, "database query failed");
+                co_return "";
+            }
+            for (int col : {0, 3, 4, 7, 8})
+            {
+                if (!read_int4(fields[(std::size_t)col], numbers[(std::size_t)col]))
+                {
+                    respond_db_error(peer, "database query failed");
+                    co_return "";
+                }
+            }
+            if (fields[5].size() != 1 || (fields[6].size() > 1 &&
+                (fields[6].front() != '[' || fields[6].back() != ']')))
             {
                 respond_db_error(peer, "database query failed");
                 co_return "";
@@ -351,37 +346,35 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
                 out.push_back(',');
             }
             out += "{\"id\":";
-            out += std::to_string(variant_int(values[(std::size_t)col[0]]));
+            append_int(out, numbers[0]);
             out += ",\"name\":";
-            append_json_string(out, variant_text(values[(std::size_t)col[1]]));
+            append_json_string(out, fields[1]);
             out += ",\"category\":";
-            append_json_string(out, variant_text(values[(std::size_t)col[2]]));
+            append_json_string(out, fields[2]);
             out += ",\"price\":";
-            out += std::to_string(variant_int(values[(std::size_t)col[3]]));
+            append_int(out, numbers[3]);
             out += ",\"quantity\":";
-            out += std::to_string(variant_int(values[(std::size_t)col[4]]));
+            append_int(out, numbers[4]);
             out += ",\"active\":";
-            out += variant_int(values[(std::size_t)col[5]]) != 0 ? "true" : "false";
+            out += fields[5][0] != 0 ? "true" : "false";
             out += ",\"tags\":";
-            // jsonb arrives as a JSON array in text form; keep it verbatim.
-            const std::string_view tags = variant_text(values[(std::size_t)col[6]]);
-            if (tags.size() > 1 && tags.front() == '[' && tags.back() == ']')
+            if (fields[6].size() > 1)
             {
-                out += tags;
+                out += fields[6];
             }
             else
             {
                 out += "[]";
             }
             out += ",\"rating\":{\"score\":";
-            out += std::to_string(variant_int(values[(std::size_t)col[7]]));
+            append_int(out, numbers[7]);
             out += ",\"count\":";
-            out += std::to_string(variant_int(values[(std::size_t)col[8]]));
+            append_int(out, numbers[8]);
             out += "}}";
         }
 
         out += "],\"count\":";
-        out += std::to_string(rs.row_count());
+        append_int(out, static_cast<std::int64_t>(rs.row_count()));
         out.push_back('}');
     }
     catch (const std::exception &)
@@ -403,8 +396,7 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
     try
     {
         auto link = make_pg_conn();
-        wire_result_set_guard result(wire_result_sets());
-        orm::pg_wire_result &rs = result.rs;
+        orm::pg_wire_result rs;
         orm::pg_prepared_weak_ptr used;
 
         co_await link->async_query_prepared_wire_all(SQL_FORTUNES, {}, {}, rs, used);
@@ -413,26 +405,29 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
             respond_db_error(peer, "database query failed");
             co_return "";
         }
-        if (rs.col_names.size() < 2 || rs.row_count() == 0)
+        static constexpr std::array<std::uint32_t, 2> oids = {23, 25};
+        static constexpr std::array<std::uint16_t, 2> formats = {1, 0};
+        if (rs.col_names.size() != 2 || rs.col_oids.size() != 2 || rs.col_formats.size() != 2 ||
+            !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
+            !std::equal(rs.col_formats.begin(), rs.col_formats.end(), formats.begin()) || rs.row_count() == 0)
         {
-            respond_db_error(peer, "fortune table is empty");
+            respond_db_error(peer, "database query failed");
             co_return "";
         }
 
-        std::vector<fortune_view> rows;
+        thread_local std::vector<fortune_view> rows;
+        rows.clear();
         rows.reserve(rs.row_count() + 1);
-        std::vector<orm::col_value_variant> values;
-        std::vector<std::string> backing;
+        std::array<std::string_view, 2> fields;
         for (std::size_t i = 0; i < rs.row_count(); ++i)
         {
-            values.clear();
-            backing.clear();
-            if (!rs.decode_row(i, values, backing) || values.size() < 2)
+            std::int64_t id = 0;
+            if (!row_fields(rs.row_payload(i), fields) || !read_int4(fields[0], id))
             {
                 respond_db_error(peer, "database query failed");
                 co_return "";
             }
-            rows.push_back(fortune_view{variant_int(values[0]), variant_text(values[1])});
+            rows.push_back(fortune_view{id, fields[1]});
         }
         render_fortunes(peer->output, rows);
     }
