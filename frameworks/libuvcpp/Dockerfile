@@ -511,7 +511,15 @@ ENV DEBIAN_FRONTEND=noninteractive
 # and this entry is `mode: standard` -- so the framework's own middleware, answering
 # gzip, is what the guide asks for.
 ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
-ARG LIBUVCPP_REF=134f34db3b7eba08290504480fa89062fde5a3b5
+# 1.13.0: the query-parameter view and the 50-core A/B are recorded in the
+# library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
+# the two-parameter shape, so extra query parameters still take the old path.
+#
+# 1.13.2-dev: the QPACK encoder dynamic table is a runtime policy, default
+# `disabled` (capacity 0). This is the same zero-table response-header shape
+# that produced the verified H3 result, with the policy exposed for explicit
+# `automatic`/`fixed` runs. Pin the full 40-character SHA for the benchmark.
+ARG LIBUVCPP_REF=9403b962d854236397964e07424ec4ecfda7c6ef
 
 ARG OPENSSL_VERSION=3.5.0
 

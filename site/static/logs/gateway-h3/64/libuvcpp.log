@@ -1,1 +1,24 @@
-Error response from daemon: No such container: httparena-bench-libuvcpp
+
+─── httparena-libuvcpp-gateway-h3-proxy-1 — status=running exit=0 oom=false error=
+{"level":"info","ts":1796275422.1081529,"msg":"maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined"}
+{"level":"info","ts":1796275422.108373,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":243039533875,"previous":9223372036854775807}
+{"level":"info","ts":1796275422.1083758,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
+{"level":"info","ts":1796275422.1083775,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"warn","ts":1796275422.1083798,"logger":"admin","msg":"admin endpoint disabled"}
+{"level":"info","ts":1796275422.1112037,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x8028e04b700"}
+{"level":"info","ts":1796275422.1134064,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+{"level":"info","ts":1796275422.1152453,"logger":"http","msg":"enabling HTTP/3 listener","addr":":8443"}
+{"level":"info","ts":1796275422.1174858,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796275422.1270916,"msg":"autosaved config (load with --resume flag)","file":"/config/caddy/autosave.json"}
+{"level":"info","ts":1796275422.1270998,"msg":"serving initial configuration"}
+{"level":"info","ts":1796275422.1300666,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/data/caddy"}
+{"level":"info","ts":1796275422.1340199,"logger":"tls","msg":"finished cleaning storage units"}
+{"level":"error","ts":1796275428.9871042,"logger":"http.log.error","msg":"NO_ERROR (remote)","request":{"remote_ip":"127.0.0.1","remote_port":"38142","client_ip":"127.0.0.1","proto":"HTTP/3.0","method":"GET","host":"localhost:8443","uri":"/async-db?min=10&max=50&limit=10","headers":{"User-Agent":["h2load nghttp2/1.69.0-DEV"],"Accept-Encoding":["br;q=1, gzip;q=0.8"]},"tls":{"resumed":false,"version":772,"cipher_suite":4865,"proto":"h3","server_name":"localhost","ech":false}},"duration":0.003274144,"status":502,"err_id":"8hus6y6uw","err_trace":"reverseproxy.statusError (reverseproxy.go:1776)"}
+{"level":"error","ts":1796275428.987104,"logger":"http.log.error","msg":"NO_ERROR (remote)","request":{"remote_ip":"127.0.0.1","remote_port":"38142","client_ip":"127.0.0.1","proto":"HTTP/3.0","method":"GET","host":"localhost:8443","uri":"/json/50","headers":{"Accept-Encoding":["br;q=1, gzip;q=0.8"],"User-Agent":["h2load nghttp2/1.69.0-DEV"]},"tls":{"resumed":false,"version":772,"cipher_suite":4865,"proto":"h3","server_name":"localhost","ech":false}},"duration":0.003303919,"status":502,"err_id":"gc5djvaru","err_trace":"reverseproxy.statusError (reverseproxy.go:1776)"}
+{"level":"error","ts":1796275436.1295278,"logger":"http.log.error","msg":"NO_ERROR (remote)","request":{"remote_ip":"127.0.0.1","remote_port":"43042","client_ip":"127.0.0.1","proto":"HTTP/3.0","method":"GET","host":"localhost:8443","uri":"/async-db?min=10&max=50&limit=10","headers":{"User-Agent":["h2load nghttp2/1.69.0-DEV"],"Accept-Encoding":["br;q=1, gzip;q=0.8"]},"tls":{"resumed":false,"version":772,"cipher_suite":4865,"proto":"h3","server_name":"localhost","ech":false}},"duration":0.00088657,"status":502,"err_id":"z6kge93iy","err_trace":"reverseproxy.statusError (reverseproxy.go:1776)"}
+{"level":"error","ts":1796275436.1295874,"logger":"http.log.error","msg":"NO_ERROR (remote)","request":{"remote_ip":"127.0.0.1","remote_port":"43042","client_ip":"127.0.0.1","proto":"HTTP/3.0","method":"GET","host":"localhost:8443","uri":"/async-db?min=10&max=50&limit=50","headers":{"User-Agent":["h2load nghttp2/1.69.0-DEV"],"Accept-Encoding":["br;q=1, gzip;q=0.8"]},"tls":{"resumed":false,"version":772,"cipher_suite":4865,"proto":"h3","server_name":"localhost","ech":false}},"duration":0.000830636,"status":502,"err_id":"cw7d5767i","err_trace":"reverseproxy.statusError (reverseproxy.go:1776)"}
+{"level":"error","ts":1796275436.1296287,"logger":"http.log.error","msg":"NO_ERROR (remote)","request":{"remote_ip":"127.0.0.1","remote_port":"43042","client_ip":"127.0.0.1","proto":"HTTP/3.0","method":"GET","host":"localhost:8443","uri":"/async-db?min=10&max=50&limit=25","headers":{"User-Agent":["h2load nghttp2/1.69.0-DEV"],"Accept-Encoding":["br;q=1, gzip;q=0.8"]},"tls":{"resumed":false,"version":772,"cipher_suite":4865,"proto":"h3","server_name":"localhost","ech":false}},"duration":0.000974446,"status":502,"err_id":"qzubgv463","err_trace":"reverseproxy.statusError (reverseproxy.go:1776)"}
+
+─── httparena-libuvcpp-gateway-h3-server-1 — status=running exit=0 oom=false error=
+libuvcpp: Postgres pool up (max=256)
+libuvcpp: no /certs/server.crt / /certs/server.key -- :8081 stays closed

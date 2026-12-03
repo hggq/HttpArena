@@ -14,6 +14,7 @@
   "repo": "https://github.com/valk-lang/valk",
   "website": "https://valk-lang.dev",
   "enabled": true,
+  "tls_check": true,
   "tests": [
     "baseline",
     "pipelined",
@@ -42,6 +43,6 @@
     "echo-ws-limited"
   ],
   "maintainers": [
-    "ctxcode"
+    "0xlorenz"
   ]
 }
