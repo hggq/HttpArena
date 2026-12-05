@@ -14,5 +14,5 @@ fn trim_ascii_ws(data: local &[u8]) local &[u8] {
     if req.method.equals("POST") : sum += trim_ascii_ws(req.body).to_int() !? 0
     resp_buf.clear()
     resp_buf.write_int_ascii(sum)
-    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain; charset=utf-8")
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain")
 }

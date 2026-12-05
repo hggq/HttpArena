@@ -18,12 +18,28 @@ fn create_router() http.Router[fn(&endpoints.RouteCtx)()] {
     r.add("GET", "/fortunes", endpoints.fortunes)
     r.add("GET", "/ws", endpoints.ws_echo)
     r.add("POST", "/echo", endpoints.echo_body)
+    r.add("GET", "/spec", endpoints.spec_get)
+    r.add("HEAD", "/spec", endpoints.spec_get)
+    r.add("OPTIONS", "/spec", endpoints.spec_options)
+    r.add("POST", "/spec", endpoints.echo_body)
+    r.add("GET", "/spec/headers", endpoints.spec_headers)
+    r.add("POST", "/spec/headers", endpoints.spec_headers)
+    r.add("POST", "/parse", endpoints.parse_body)
     r.add("POST", "/benchmark.BenchmarkService/GetSum", endpoints.grpc_get_sum)
     return r
 }
 
 fn handle(req: &http.RequestView, res: http.ResponseWriter) {
     let route = router.find(req.method, req.path) ! {
+        if req.method.equals("OPTIONS") && req.path.equals("*") {
+            res.send("", 200, "text/plain", endpoints.spec_options_headers)
+            return
+        }
+        let allowed = router.allowed_methods(req.path)
+        if allowed.length > 0 {
+            res.send("method not allowed", 405, "text/plain; charset=utf-8", http.Headers{ "Allow" => allowed.join(", ") })
+            return
+        }
         res.send("not found", 404, "text/plain; charset=utf-8")
         return
     }
@@ -45,6 +61,7 @@ fn main() {
     if fs.is_dir(static_dir) : server.add_static_dir("/static", static_dir) ! {}
 
     let h2c = server.add_listener("0.0.0.0", 8082)
+    h2c.http1 = false
     h2c.http2 = true
 
     if fs.is_file(cert_path) && fs.is_file(key_path) {

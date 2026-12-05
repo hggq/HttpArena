@@ -15,6 +15,13 @@
   "website": "https://valk-lang.dev",
   "enabled": true,
   "tls_check": true,
+  "resilience": true,
+  "spec": [
+    "h1",
+    "h2",
+    "h3",
+    "ws"
+  ],
   "tests": [
     "baseline",
     "pipelined",

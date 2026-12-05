@@ -5,5 +5,5 @@ use valk.time
     if ms > 0 : time.sleep_ms(ms)
     resp_buf.clear()
     resp_buf.write_uint_ascii(ms)
-    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain; charset=utf-8")
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain")
 }

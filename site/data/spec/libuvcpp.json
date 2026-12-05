@@ -1,0 +1,63 @@
+{
+  "framework": "libuvcpp",
+  "dir": "libuvcpp",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d50d818",
+      "passed": 157,
+      "total": 159,
+      "warnings": 20,
+      "failed": [
+        {
+          "id": "MAL-LONG-URL",
+          "test": "100KB URL should be rejected with 414 URI Too Long",
+          "expected": "400/414/431 or close",
+          "got": "no response, timed out",
+          "level": "Should"
+        },
+        {
+          "id": "MAL-LONG-METHOD",
+          "test": "100KB method name should be rejected",
+          "expected": "400, 501 or close",
+          "got": "no response, timed out",
+          "level": "Should"
+        }
+      ]
+    },
+    "h2": {
+      "tool": "h2spec",
+      "version": "2.6.0",
+      "passed": 146,
+      "total": 146,
+      "failed": [],
+      "listeners": {
+        "tls": {
+          "passed": 146,
+          "total": 146,
+          "failed": []
+        },
+        "h2c": {
+          "passed": 146,
+          "total": 146,
+          "failed": []
+        }
+      }
+    },
+    "h3": {
+      "tool": "h3spec",
+      "version": "v0.1.15",
+      "passed": 85,
+      "total": 85,
+      "failed": []
+    },
+    "ws": {
+      "tool": "autobahn-testsuite",
+      "version": "25.10.1",
+      "passed": 244,
+      "total": 244,
+      "non_strict": 4,
+      "failed": []
+    }
+  }
+}
