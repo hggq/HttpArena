@@ -29,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Pinned so mini_project.sh, the controller generator and the CMake entry point
 # stay in sync with the scaffold this entry was written against.
-ARG PAOZHU_REF=6d5c69d00c5fc1adc379ff0515d8774223ac8f76
+ARG PAOZHU_REF=49d7a04437b350eb9f2569a3e8292f9863864522
 WORKDIR /paozhu
 # Prefer a source archive shipped in the build context (offline / slow-GitHub
 # environments); otherwise fetch the pinned revision from codeload. The direct
@@ -79,6 +79,7 @@ COPY src/startup/main_docker.cpp /paozhu/startup/main_docker.cpp
 COPY cost_define.h /paozhu/common/cost_define.h
 RUN cmake -B build -S . \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
       -DCMAKE_CXX_FLAGS="-O3 -march=native" && \
     cmake --build build -j"$(nproc)"
 

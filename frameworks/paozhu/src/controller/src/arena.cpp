@@ -523,6 +523,22 @@ static bool is_compressible_ext(const std::string &filename)
 namespace http
 {
 
+// Parse endpoint for HttpArena resilience parser-differential attacks.
+// The framework parses the request body (form-urlencoded, multipart, raw)
+// before the handler is invoked; we just return 200. The attacker-supplied
+// Content-Encoding header (gzip/deflate) is not auto-decoded by the framework
+// so decompression-bomb and decomp-codec-bypass can't explode here — the
+// payload travels as raw bytes. hashdos/multipart-flood are bounded by the
+// framework-level field/part cap added in cost_define.h.
+//@urlpath(null,parse)
+asio::awaitable<std::string> arena_parse(std::shared_ptr<httppeer> peer)
+{
+    peer->status(200);
+    peer->type("text/plain");
+    peer->output = "ok";
+    co_return "";
+}
+
 //@urlpath(null,pipeline)
 asio::awaitable<std::string> arena_pipeline(std::shared_ptr<httppeer> peer)
 {
