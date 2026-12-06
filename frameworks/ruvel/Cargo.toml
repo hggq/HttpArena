@@ -1,6 +1,6 @@
 [package]
 name = "server"
-version = "0.19.1"
+version = "0.20.0"
 edition = "2024"
 authors = ["Stephan Munde <mundestpehane13@gmail.com>"]
 
@@ -20,8 +20,8 @@ name = "server"
 path = "src/main.rs"
 
 [dependencies]
-ruvel = "0.19.1"
-tokio = { version = "1.54.1", features = ["full"] }
+ruvel = { version = "0.21.0", features = ["tls"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "time"] }
 
 [lints.clippy]
 async_fn_in_trait = "allow"

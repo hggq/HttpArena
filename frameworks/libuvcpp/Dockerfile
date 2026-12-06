@@ -519,8 +519,13 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # `disabled` (capacity 0). This is the same zero-table response-header shape
 # that produced the verified H3 result, with the policy exposed for explicit
 # `automatic`/`fixed` runs. Pin the full 40-character SHA for the benchmark.
-# The pin is the head of release/1.14.0, the tree the 1.14.0 release is cut from.
-ARG LIBUVCPP_REF=c41076329096b45f331a28fd9d8fd330271a823c
+# The pin is the merge commit v1.14.0 is tagged at, so the image and the release
+# assets are built from the same tree.
+#
+# It includes the split first-line limit fix: when the h2c probe buffers a
+# request line across two reads, the replayed bytes now go through the same
+# 414/400 handling as the normal path instead of returning without an answer.
+ARG LIBUVCPP_REF=2fd14c9d20535d44d59893ef9ec7a5509c2b1d13
 
 ARG OPENSSL_VERSION=3.5.0
 

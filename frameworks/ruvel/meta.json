@@ -7,11 +7,13 @@
   "mode": "standard",
   "engine": "ruvel",
   "enabled": true,
+  "spec": ["h1"],
   "tests": [
     "baseline",
     "pipelined",
     "limited-conn",
     "async",
+    "8gbit",
     "latency-1m",
     "latency-10k",
     "connections-1m",

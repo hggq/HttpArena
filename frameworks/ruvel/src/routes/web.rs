@@ -39,13 +39,17 @@ pub fn routes(router: &mut Router) {
     });
 
     router.get("spec", async |_req| {
+        println!("GET specing");
         Response::new(Status::Ok)
             .text("5 bytes")
             .header("Content-Type", "text/plain")
     });
-    router.head("spec", async |_req| {});
+    router.head("spec", async |_req| {
+        println!("HEAD specing");
+    });
 
     router.options("spec", async |_req| {
+        println!("OPTIONS specing");
         Response::ok().header("Allow", "GET, HEAD, POST, OPTIONS")
     });
 
@@ -61,10 +65,10 @@ pub fn routes(router: &mut Router) {
             .header("Content-Type", "text/plain")
     });
 
-    router.post("spec", async move |_req| {
-        Response::new(Status::Ok)
-            .text(str::from_utf8(&_req.body).unwrap_or_default())
-            .header("Content-Type", "application/octet-stream")
+    router.post("spec", async move |req| {
+        println!("POST specing");
+
+        req.body
     });
 
     router.post("spec/headers", async |req| {

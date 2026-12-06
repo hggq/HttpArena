@@ -54,6 +54,9 @@ RUN bash mini_project.sh && \
 
 COPY src/controller/ /paozhu/controller/
 COPY src/common/arena_static_cache.hpp /paozhu/common/arena_static_cache.hpp
+# The /json and /async-db bodies are paozhu JSON reflection types; the build
+# below runs paozhu_cli json to generate their json_encode / json_decode.
+COPY src/libs/types/arena_json.h /paozhu/libs/types/arena_json.h
 COPY src/conf/ /paozhu/conf/
 
 # WebSocket /ws echo comes from the pinned PAOZHU_REF source: it ships
@@ -77,10 +80,17 @@ COPY src/startup/main_docker.cpp /paozhu/startup/main_docker.cpp
 # matching 32-slot http2_ring_queue.h/.cpp in the source tree: upstream 49e4b815 hardcodes
 # a 16-slot ring, and this header alone cannot change its capacity.
 COPY cost_define.h /paozhu/common/cost_define.h
+# paozhu_cli json is paozhu's JSON reflection generator: it scans libs/ for
+# annotated structs, writes <header>_jsonreflect.cpp beside each one and
+# regenerates common/json_reflect_headers.h. The server build after it picks
+# the new sources up through CMake's CONFIGURE_DEPENDS globs.
 RUN cmake -B build -S . \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
       -DCMAKE_CXX_FLAGS="-O3 -march=native" && \
+    cmake --build build --target paozhu_cli -j"$(nproc)" && \
+    ./bin/paozhu_cli json && \
+    test -f libs/types/arena_json_jsonreflect.cpp && \
     cmake --build build -j"$(nproc)"
 
 FROM debian:bookworm-slim

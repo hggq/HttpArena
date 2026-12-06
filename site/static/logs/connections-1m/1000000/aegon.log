@@ -1,4 +1,4 @@
-[2026-12-02 11:35:39.427] [INFO ] [Server.cpp:562] Aegon listening on 0.0.0.0:8080 [protocols=h1|h2c, workers=64]
-[2026-12-02 11:35:39.428] [INFO ] [Server.cpp:562] Aegon listening on 0.0.0.0:8082 [protocols=h2c, workers=64]
-[2026-12-02 11:35:39.428] [INFO ] [Server.cpp:562] Aegon listening on 0.0.0.0:8081 [protocols=h1tls, workers=64]
-[2026-12-02 11:35:39.428] [INFO ] [Server.cpp:562] Aegon listening on 0.0.0.0:8443 [protocols=h2|h3, workers=64]
+[2026-12-05 22:04:24.409] [INFO ] [Server.cpp:599] Aegon listening on 0.0.0.0:8080 [protocols=h1|h2c, workers=64]
+[2026-12-05 22:04:24.410] [INFO ] [Server.cpp:599] Aegon listening on 0.0.0.0:8082 [protocols=h2c, workers=64]
+[2026-12-05 22:04:24.410] [INFO ] [Server.cpp:599] Aegon listening on 0.0.0.0:8081 [protocols=h1tls, workers=64]
+[2026-12-05 22:04:24.410] [INFO ] [Server.cpp:599] Aegon listening on 0.0.0.0:8443 [protocols=h2|h3, workers=64]
