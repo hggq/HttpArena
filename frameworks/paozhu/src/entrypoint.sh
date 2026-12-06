@@ -202,10 +202,11 @@ wait_listeners() {
     return 1
 }
 
-# ── Lazy-cache warmup ────────────────────────────────────────────────────
-# arena.cpp 懒加载静态文件：首次 miss 时把源文件/.gz/.br 变体读入线程私有
-# hash 表缓存。预热让处理监听端口的服务线程提前加载常用变体；未预热线程
-# 首次请求仍会懒加载，后续请求命中内存。
+# ── Static cache warmup ──────────────────────────────────────────────────
+# /static/* 走框架原生三层缓存：L1 线程私有 raw+br+gzip（≤512KB），
+# L2 temp/statichtml 磁盘压缩缓存（按源文件 size+mtime 键，跨线程共享），
+# L3 未命中时读源文件流式压缩。预热让监听线程首轮就把 L1 与共享的 L2
+# 填好；未预热线程首次请求仍会懒加载。
 # Accept-Encoding 与 h2load 一致（br;q=1, gzip;q=0.8），让预热 curl 本身
 # 也走 br 命中路径。
 warm_static() {

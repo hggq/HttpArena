@@ -53,7 +53,6 @@ RUN bash mini_project.sh && \
     unzip -q -o asio.zip
 
 COPY src/controller/ /paozhu/controller/
-COPY src/common/arena_static_cache.hpp /paozhu/common/arena_static_cache.hpp
 # The /json and /async-db bodies are paozhu JSON reflection types; the build
 # below runs paozhu_cli json to generate their json_encode / json_decode.
 COPY src/libs/types/arena_json.h /paozhu/libs/types/arena_json.h

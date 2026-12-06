@@ -1,5 +1,4 @@
 #include "httppeer.h"
-#include "arena_static_cache.hpp"
 #include "types/arena_json.h"
 #include "json_reflect_headers.h"
 
@@ -10,7 +9,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -21,9 +19,10 @@
 //
 // Routes are picked up by paozhu_pre at build time: every //@urlpath(...)
 // annotation registers the function that follows it. Path parameters must be
-// the last segment, so /json/:count, /static/:filename and /delay/:ms are
-// registered as the fixed prefixes /json, /static and /delay with a
-// parameter-name table.
+// the last segment, so /json/:count and /delay/:ms are registered as the
+// fixed prefixes /json and /delay with a parameter-name table. /static/* is
+// not a route: it falls through to the framework's native static handler
+// (three-tier cache, see conf/server.conf).
 namespace
 {
 
@@ -90,65 +89,6 @@ std::string raw_body(const std::shared_ptr<http::httppeer> &peer)
                            std::istreambuf_iterator<char>());
     std::remove(path.c_str());
     return body;
-}
-
-const char *mime_of(const std::string &filename)
-{
-    const std::size_t dot = filename.rfind('.');
-    if (dot == std::string::npos)
-    {
-        return "application/octet-stream";
-    }
-    const std::string ext = filename.substr(dot + 1);
-    if (ext == "css")  return "text/css";
-    if (ext == "js")   return "application/javascript";
-    if (ext == "html") return "text/html";
-    if (ext == "json") return "application/json";
-    if (ext == "svg")  return "image/svg+xml";
-    if (ext == "webp") return "image/webp";
-    if (ext == "woff2") return "font/woff2";
-    return "application/octet-stream";
-}
-
-bool safe_filename(const std::string &name)
-{
-    if (name.empty() || name.size() > 128 || name.find("..") != std::string::npos)
-    {
-        return false;
-    }
-    for (char c : name)
-    {
-        const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                             (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
-        if (!allowed)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool read_whole_file(const std::string &path, std::string &body)
-{
-    const auto blob = http::arena::load_static_file(path);
-    if (!blob)
-    {
-        return false;
-    }
-    body = blob->content;
-    return true;
-}
-
-// 只有文本类型存在预压缩变体（与压测脚本的预压缩范围一致）。
-static bool is_compressible_ext(const std::string &filename)
-{
-    const std::size_t dot = filename.rfind('.');
-    if (dot == std::string::npos)
-    {
-        return false;
-    }
-    const std::string ext = filename.substr(dot + 1);
-    return ext == "css" || ext == "js" || ext == "html" || ext == "json" || ext == "svg";
 }
 
 }  // namespace
@@ -308,59 +248,6 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
     peer->output += "],\"count\":";
     peer->output += std::to_string(count);
     peer->output += "}";
-    co_return "";
-}
-
-//@urlpath(null,static/:filename)
-asio::awaitable<std::string> arena_static(std::shared_ptr<httppeer> peer)
-{
-    const std::string filename = peer->get["filename"].to_string();
-    if (!safe_filename(filename))
-    {
-        peer->status(404);
-        peer->type("text/plain");
-        peer->output = "Not Found";
-        co_return "";
-    }
-
-    // 静态根：优先标准路径 /data/static（TechEmpower 容器），回退到相对路径 data/static；
-    // 仅首次请求探测一次并缓存，避免每请求重复 stat。
-    static const std::string static_root = std::filesystem::exists("/data/static")
-                                               ? std::string("/data/static")
-                                               : std::string("data/static");
-
-    // 线程私有内容缓存；命中后仍用一次 stat 校验 mtime/size，文件变化即时生效。
-    // 按客户端偏好 br → gz → 源文件 依次尝试。
-    const std::string base = static_root + "/" + filename;
-    unsigned char enc   = 0;
-    bool served         = false;
-    if (is_compressible_ext(filename))
-    {
-        if (peer->state.br && read_whole_file(base + ".br", peer->output))
-        {
-            enc    = 2;
-            served = true;
-        }
-        if (!served && peer->state.gzip && read_whole_file(base + ".gz", peer->output))
-        {
-            enc    = 1;
-            served = true;
-        }
-    }
-    if (!served && read_whole_file(base, peer->output))
-    {
-        served = true;
-    }
-    if (!served)
-    {
-        peer->status(404);
-        peer->type("text/plain");
-        peer->output = "Not Found";
-        co_return "";
-    }
-    peer->type(mime_of(filename));
-    peer->compress = enc;
-    peer->length(peer->output.size());
     co_return "";
 }
 
