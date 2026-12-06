@@ -101,6 +101,7 @@ COPY cost_define.h /paozhu/common/cost_define.h
 # the new sources up through CMake's CONFIGURE_DEPENDS globs.
 RUN cmake -B build -S . \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
       -DCMAKE_CXX_FLAGS="-O3 -march=native" && \
     cmake --build build --target paozhu_cli -j"$(nproc)" && \
     ./bin/paozhu_cli json && \
