@@ -108,10 +108,10 @@ _raise_sysctl() {
 #                               ceiling on RLIMIT_NOFILE. Five million sockets
 #                               in one server, and five million more in one
 #                               gcannon, need 8M (CONN5M_NOFILE) to be allowed
-#   vm.max_map_count            zrk (connections-1m) maps a stack plus a
-#                               guard per coroutine: ~4 maps a connection,
-#                               ~125K for one process's 31,250, against a
-#                               65,530 default
+#   vm.max_map_count            a server that maps a stack plus a guard per
+#                               coroutine or green thread keeps ~4 maps a
+#                               connection: millions at a million connections,
+#                               against a 65,530 default
 #   net.netfilter.nf_conntrack_max
 #                               docker's rules switch conntrack on for the
 #                               host, loopback included, and a full table drops
