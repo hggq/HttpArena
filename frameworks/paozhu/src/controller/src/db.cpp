@@ -1,7 +1,7 @@
 #include "httppeer.h"
 #include "orm_query.h"
 #include "func.h"
-#include "arena_json.h"
+#include "types/arena_json.h"
 #include "json_reflect_headers.h"
 
 #include <algorithm>
@@ -78,58 +78,6 @@ namespace
         peer->output = std::string(message);
     }
 
-    void append_int(std::string &out, std::int64_t value)
-    {
-        char buffer[32];
-        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-        out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
-    }
-
-    // One row of SQL_ITEMS_BY_PRICE as paozhu's driver decodes it
-    // (pg_wire_result::decode_row): integers and booleans as int64, text and
-    // jsonb as their text. The tags jsonb is parsed with paozhu's obj_val.
-    bool to_item(const std::vector<orm::col_value_variant> &row, http::arena_db_item_t &item)
-    {
-        if (row.size() != 9)
-        {
-            return false;
-        }
-        const auto *id           = std::get_if<std::int64_t>(&row[0]);
-        const auto *name         = std::get_if<std::string_view>(&row[1]);
-        const auto *category     = std::get_if<std::string_view>(&row[2]);
-        const auto *price        = std::get_if<std::int64_t>(&row[3]);
-        const auto *quantity     = std::get_if<std::int64_t>(&row[4]);
-        const auto *active       = std::get_if<std::int64_t>(&row[5]);
-        const auto *tags         = std::get_if<std::string_view>(&row[6]);
-        const auto *rating_score = std::get_if<std::int64_t>(&row[7]);
-        const auto *rating_count = std::get_if<std::int64_t>(&row[8]);
-        if (!id || !name || !category || !price || !quantity || !active || !tags || !rating_score ||
-            !rating_count)
-        {
-            return false;
-        }
-        http::obj_val tag_list;
-        tag_list.from_json(std::string(*tags));
-        if (!tag_list.is_array())
-        {
-            return false;
-        }
-        item.id       = static_cast<int>(*id);
-        item.name     = *name;
-        item.category = *category;
-        item.price    = static_cast<int>(*price);
-        item.quantity = static_cast<int>(*quantity);
-        item.active   = *active != 0;
-        item.tags.reserve(tag_list.size());
-        for (unsigned int t = 0; t < tag_list.size(); ++t)
-        {
-            item.tags.push_back(tag_list[t].to_string());
-        }
-        item.rating.score = static_cast<int>(*rating_score);
-        item.rating.count = static_cast<int>(*rating_count);
-        return true;
-    }
-
     class params_pool
     {
       public:
@@ -193,7 +141,7 @@ namespace
         for (const fortune_view &r : rows)
         {
             out += "<tr><td>";
-            append_int(out, r.id);
+            out += std::to_string(r.id);
             out += "</td><td>";
             http::html_escape(out, r.message);
             out += "</td></tr>";
@@ -209,9 +157,6 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
 {
     peer->type("application/json");
 
-    // get is already parsed from the querystring; const operator[] returns a
-    // static nil for an absent key (no insert). to_int() yields 0 for nil, so
-    // is_null() preserves the 10/50/50 defaults for absent params.
     const obj_val &g = peer->get;
     const long long min_price = g["min"].is_null() ? 10 : g["min"].to_int();
     const long long max_price = g["max"].is_null() ? 50 : g["max"].to_int();
@@ -219,9 +164,6 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
     if (limit < 1) limit = 1;
     if (limit > 50) limit = 50;
 
-    // 预处理：参数绑定，驱动按连接缓存 statement，池化连接跨请求复用 warm 路径。
-    // PG 直接用 $n 占位符，框架不再做 ? -> $n 转换。
-    // params 从跨线程池租用（容量复用），协程结束才归还——重试路径挂起后还要读它。
     const std::string &sql = SQL_ITEMS_BY_PRICE;
     params_guard leased_params(request_params());
     std::vector<http::obj_val> &params = leased_params.params;
@@ -229,10 +171,6 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
     params.emplace_back(max_price);
     params.emplace_back(limit);
 
-    // 整取：先把所有行读进结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
-    // Rows go into arena_db_item_t (libs/types/arena_json.h) and the body is
-    // serialized by json_encode, paozhu's generated serializer.
-    http::arena_db_t body;
     try
     {
         auto link = make_pg_conn();
@@ -246,19 +184,74 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
             co_return "";
         }
 
-        std::vector<orm::col_value_variant> row;
-        std::vector<std::string> row_backing;
-        body.items.reserve(rs.row_count());
-        for (std::size_t i = 0; i < rs.row_count(); ++i)
+        constexpr int kColumnCount = 9;
+        static constexpr const char *expect[kColumnCount] = {
+            "id", "name", "category", "price", "quantity",
+            "active", "tags", "rating_score", "rating_count"};
+        static constexpr std::array<std::uint32_t, kColumnCount> oids = {
+            23, 25, 25, 23, 23, 16, 3802, 23, 23};
+        static constexpr std::array<bool, kColumnCount> binary_capable = {
+            true, false, false, true, true, true, false, true, true};
+        if (rs.col_names.size() != static_cast<std::size_t>(kColumnCount) ||
+            rs.col_oids.size() != static_cast<std::size_t>(kColumnCount) ||
+            rs.col_formats.size() != static_cast<std::size_t>(kColumnCount))
         {
-            http::arena_db_item_t item;
-            if (!rs.decode_row(i, row, row_backing) || !to_item(row, item))
+            respond_db_error(peer, "database query failed: schema");
+            co_return "";
+        }
+        for (int i = 0; i < kColumnCount; ++i)
+        {
+            const std::size_t col = static_cast<std::size_t>(i);
+            const std::uint16_t format = rs.col_formats[col];
+            if (rs.col_names[col] != expect[i] || rs.col_oids[col] != oids[col] ||
+                (format != 0 && (!binary_capable[col] || format != 1)))
             {
-                respond_db_error(peer, "database query failed: row");
+                respond_db_error(peer, "database query failed: schema");
                 co_return "";
             }
-            body.items.push_back(std::move(item));
         }
+
+        http::arena_response_t resp;
+        std::vector<orm::col_value_variant> values;
+        std::vector<std::string> date_backing;
+        resp.items.reserve(rs.row_count());
+        for (std::size_t i = 0; i < rs.row_count(); ++i)
+        {
+            if (!rs.decode_row(i, values, date_backing))
+            {
+                respond_db_error(peer, "database query failed: row payload");
+                co_return "";
+            }
+            http::arena_item_t item;
+            item.id       = static_cast<int>(std::get<std::int64_t>(values[0]));
+            item.name     = std::string(std::get<std::string_view>(values[1]));
+            item.category = std::string(std::get<std::string_view>(values[2]));
+            item.price    = static_cast<int>(std::get<std::int64_t>(values[3]));
+            item.quantity = static_cast<int>(std::get<std::int64_t>(values[4]));
+            item.active   = std::get<std::int64_t>(values[5]) != 0;
+            // jsonb tags column: parse the JSON array text, convert each element to string.
+            const std::string_view tags_sv = std::get<std::string_view>(values[6]);
+            if (!tags_sv.empty())
+            {
+                http::obj_val tags_obj;
+                tags_obj.from_json(std::string(tags_sv));
+                if (tags_obj.is_array())
+                {
+                    for (const auto &elem : tags_obj.as_array())
+                    {
+                        item.tags.push_back(elem.to_string());
+                    }
+                }
+            }
+            item.rating.score = static_cast<int>(std::get<std::int64_t>(values[7]));
+            item.rating.count = static_cast<int>(std::get<std::int64_t>(values[8]));
+            // total = price * quantity * m; TFB async-db does NOT have the m param
+            // (it's only /json that accepts multiplier). Leave total at 0.
+            item.total = item.price * item.quantity;
+            resp.items.push_back(std::move(item));
+        }
+        resp.count = static_cast<int>(resp.items.size());
+        peer->output = http::json_encode(resp);
     }
     catch (const std::exception &)
     {
@@ -266,8 +259,6 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
         co_return "";
     }
 
-    body.count   = static_cast<int>(body.items.size());
-    peer->output = json_encode(body);
     co_return "";
 }
 
@@ -304,23 +295,17 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
         thread_local std::vector<fortune_view> rows;
         rows.clear();
         rows.reserve(rs.row_count() + 1);
-        std::vector<orm::col_value_variant> row;
-        std::vector<std::string> row_backing;
+        std::vector<orm::col_value_variant> values;
+        std::vector<std::string> date_backing;
         for (std::size_t i = 0; i < rs.row_count(); ++i)
         {
-            const std::int64_t *id         = nullptr;
-            const std::string_view *message = nullptr;
-            if (rs.decode_row(i, row, row_backing) && row.size() == 2)
+            if (!rs.decode_row(i, values, date_backing))
             {
-                id      = std::get_if<std::int64_t>(&row[0]);
-                message = std::get_if<std::string_view>(&row[1]);
-            }
-            if (!id || !message)
-            {
-                respond_db_error(peer, "database query failed: fortune row");
+                respond_db_error(peer, "database query failed: fortune row payload");
                 co_return "";
             }
-            rows.push_back(fortune_view{*id, *message});
+            const std::int64_t id = std::get<std::int64_t>(values[0]);
+            rows.push_back(fortune_view{id, std::get<std::string_view>(values[1])});
         }
         render_fortunes(peer->output, rows);
     }

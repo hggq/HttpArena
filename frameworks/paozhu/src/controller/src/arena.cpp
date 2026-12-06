@@ -1,17 +1,16 @@
 #include "httppeer.h"
 #include "arena_static_cache.hpp"
-#include "arena_json.h"
+#include "types/arena_json.h"
 #include "json_reflect_headers.h"
 
 #include <asio/steady_timer.hpp>
 #include <asio/this_coro.hpp>
 #include <asio/use_awaitable.hpp>
 
-#include <sys/stat.h>
-
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -28,11 +27,11 @@
 namespace
 {
 
-// /data/dataset.json, read once at startup with json_decode: paozhu's JSON
-// reflection, generated from libs/types/arena_json.h.
 std::vector<http::arena_item_t> load_dataset()
 {
-    std::ifstream in("/data/dataset.json", std::ios::binary);
+    // macOS 压测根目录只读：ARENA_DATASET 指路，缺省仍走容器内 /data 路径。
+    const char *env = std::getenv("ARENA_DATASET");
+    std::ifstream in(env && *env ? env : "/data/dataset.json", std::ios::binary);
     if (!in)
     {
         return {};
@@ -283,7 +282,7 @@ asio::awaitable<std::string> arena_baseline2(std::shared_ptr<httppeer> peer)
 //@urlpath(null,json/:count)
 asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
 {
-    const std::vector<arena_item_t> &items = dataset();
+    const std::vector<http::arena_item_t> &items = dataset();
     const long long count      = peer->get["count"].to_int();
     const obj_val &g           = peer->get;
     const long long multiplier = g["m"].is_null() ? 1 : g["m"].to_int();
@@ -295,16 +294,20 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         peer->output = "{}";
         co_return "";
     }
-    // The first `count` items with their total, serialized per request by
-    // json_encode, paozhu's generated serializer.
-    arena_json_t body;
-    body.items.assign(items.begin(), items.begin() + count);
-    for (arena_item_t &item : body.items)
-    {
-        item.total = static_cast<int>(item.price * item.quantity * multiplier);
-    }
-    body.count   = static_cast<int>(count);
-    peer->output = json_encode(body);
+    // 零拷贝：json_encode_view 直接读源行的 const 引用，仅 total 逐请求计算写入
+    // 栈上 arena_item_t_view_t，无 item 拷贝、无 arena_response_t 中间结构。
+    peer->output.clear();
+    peer->output.reserve(32 + static_cast<std::size_t>(count) * 256);
+    peer->output += "{\"items\":[";
+    http::json_encode_view(
+        peer->output, items, static_cast<unsigned int>(count),
+        [multiplier](http::arena_item_t_view_t &v) {
+            v.total = v.src->price * v.src->quantity * static_cast<int>(multiplier);
+        },
+        false);
+    peer->output += "],\"count\":";
+    peer->output += std::to_string(count);
+    peer->output += "}";
     co_return "";
 }
 
@@ -320,18 +323,15 @@ asio::awaitable<std::string> arena_static(std::shared_ptr<httppeer> peer)
         co_return "";
     }
 
-    // 线程私有内容缓存；命中后仍用一次 stat 校验 mtime/size，文件变化即时生效。
-    // 原始文件必须存在，再按客户端偏好 br → gz → 源文件依次尝试。
-    const std::string base = "/data/static/" + filename;
-    struct stat base_stat {};
-    if (::stat(base.c_str(), &base_stat) != 0 || (base_stat.st_mode & S_IFREG) == 0)
-    {
-        peer->status(404);
-        peer->type("text/plain");
-        peer->output = "Not Found";
-        co_return "";
-    }
+    // 静态根：优先标准路径 /data/static（TechEmpower 容器），回退到相对路径 data/static；
+    // 仅首次请求探测一次并缓存，避免每请求重复 stat。
+    static const std::string static_root = std::filesystem::exists("/data/static")
+                                               ? std::string("/data/static")
+                                               : std::string("data/static");
 
+    // 线程私有内容缓存；命中后仍用一次 stat 校验 mtime/size，文件变化即时生效。
+    // 按客户端偏好 br → gz → 源文件 依次尝试。
+    const std::string base = static_root + "/" + filename;
     unsigned char enc   = 0;
     bool served         = false;
     if (is_compressible_ext(filename))
