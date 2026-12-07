@@ -1,4 +1,3 @@
-Checking paozhu listeners: 8080, 8081, 8082, 8443
 [CORS-WARN] site host=localhost not configured cors_domain, default deny all origin
 [websockets] websockets.conf not found or parse fail, websocket client disabled
 [sockets] /app/conf/sockets.conf not found or parse fail, socket client disabled
@@ -7,6 +6,8 @@ Checking paozhu listeners: 8080, 8081, 8082, 8443
 [ws_subpub] init: registered 0 clients
 [sock_subpub] init: registered 0 clients
 [mqtt_subpub] init: registered 0 clients
+[warm] hotcachestaticfile ok (attempt 2)
+Checking paozhu listeners: 8080, 8081, 8082, 8443
 [ready] port 8080
 [ready] port 8081
 [ready] port 8082
