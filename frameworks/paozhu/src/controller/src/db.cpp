@@ -229,20 +229,9 @@ asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
             item.price    = static_cast<int>(std::get<std::int64_t>(values[3]));
             item.quantity = static_cast<int>(std::get<std::int64_t>(values[4]));
             item.active   = std::get<std::int64_t>(values[5]) != 0;
-            // jsonb tags column: parse the JSON array text, convert each element to string.
-            const std::string_view tags_sv = std::get<std::string_view>(values[6]);
-            if (!tags_sv.empty())
-            {
-                http::obj_val tags_obj;
-                tags_obj.from_json(std::string(tags_sv));
-                if (tags_obj.is_array())
-                {
-                    for (const auto &elem : tags_obj.as_array())
-                    {
-                        item.tags.push_back(elem.to_string());
-                    }
-                }
-            }
+            // jsonb tags 列是扁平字符串数组文本, 框架级 json_string_array 直接扫入 item.tags,
+            // 不再构造 {"tags":[...]} 中间壳串走生成器对象解码.
+            http::json_string_array(std::get<std::string_view>(values[6]), item.tags);
             item.rating.score = static_cast<int>(std::get<std::int64_t>(values[7]));
             item.rating.count = static_cast<int>(std::get<std::int64_t>(values[8]));
             // total = price * quantity * m; TFB async-db does NOT have the m param
