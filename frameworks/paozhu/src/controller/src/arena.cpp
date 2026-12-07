@@ -1,4 +1,7 @@
 #include "httppeer.h"
+#include "static_mem_cache.hpp"
+#include "http_mime.h"
+#include "func.h"
 #include "types/arena_json.h"
 #include "json_reflect_headers.h"
 
@@ -9,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -19,10 +23,10 @@
 //
 // Routes are picked up by paozhu_pre at build time: every //@urlpath(...)
 // annotation registers the function that follows it. Path parameters must be
-// the last segment, so /json/:count and /delay/:ms are registered as the
-// fixed prefixes /json and /delay with a parameter-name table. /static/* is
-// not a route: it falls through to the framework's native static handler
-// (three-tier cache, see conf/server.conf).
+// the last segment, so /json/:count and /delay/:ms are registered as the fixed
+// prefixes /json and /delay with a parameter-name table. /static/* carries no
+// route here: the router misses the dotted URL and the native static path
+// serves /data/static/<file> from the three-tier cache.
 namespace
 {
 
@@ -248,6 +252,62 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
     peer->output += "],\"count\":";
     peer->output += std::to_string(count);
     peer->output += "}";
+    co_return "";
+}
+
+//@urlpath(null,hotcachestaticfile)
+asio::awaitable<std::string> arena_hotcachestaticfile(std::shared_ptr<httppeer> peer)
+{
+    // 框架三层静态缓存的批量预热入口：一次请求把 /data/static 下所有
+    // ≤512KB 的源文件装进全局 L1（raw + .br/.gz 兄弟槽）。HttpArena 容器
+    // 固定 wwwpath=/data，与 server.conf 一致，硬编码省掉每次请求的 sitepath
+    // 拷贝和 '/' 补全。键与 get_fileinfo() 拼 sendfilename 逐字节对齐。
+    std::string root = "/data/static";
+
+    unsigned int warmed = 0;
+    unsigned int skipped = 0;
+    std::error_code ec;
+    std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+    while (!ec && it != std::filesystem::directory_iterator{})
+    {
+        const std::string path = it->path().string();
+        const std::string ext  = get_fileext(path);
+        it.increment(ec);
+        if (ext == "br" || ext == "gz")
+        {
+            continue; // 兄弟文件随源文件一起挂进对应 codec 槽
+        }
+        struct stat st {};
+        if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+            static_cast<std::size_t>(st.st_size) > STATIC_MEM_MAX_FILE_SIZE)
+        {
+            ++skipped;
+            continue;
+        }
+        auto entry = static_mem_lookup(path, st);
+        if (!entry)
+        {
+            std::string content;
+            if (static_mem_read_file(path, st, content))
+            {
+                entry = static_mem_store_raw(path, st, std::move(content));
+            }
+        }
+        if (!entry)
+        {
+            ++skipped;
+            continue;
+        }
+        if (mime_compress.count(ext) > 0)
+        {
+            static_mem_load_sibling(entry, path, st, true);
+            static_mem_load_sibling(entry, path, st, false);
+        }
+        ++warmed;
+    }
+    peer->status(200);
+    peer->type("text/plain");
+    peer->output = "warm=" + std::to_string(warmed) + " skip=" + std::to_string(skipped);
     co_return "";
 }
 
