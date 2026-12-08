@@ -6,7 +6,7 @@ C++20 web framework entry built from the upstream [paozhu](https://github.com/hg
 
 - **Language:** C++20
 - **Engine:** paozhu (standalone Asio event loop, native HTTP/2)
-- **Build:** `ubuntu:24.04` → `ubuntu:24.04` (aligned with the benchmark host and load-generator images), GCC with `-O3 -march=native`, `-DENABLE_BENCHMARK=ON`
+- **Build:** `ubuntu:26.04` → `ubuntu:26.04`, GCC with `-O3 -march=native`, `-DENABLE_BENCHMARK=ON`. Use `--build-arg BUILD_BASE=ubuntu:24.04 --build-arg RUNTIME_BASE=ubuntu:24.04` to test the 24.04 baseline.
 - **Source:** upstream commit pinned by the `PAOZHU_REF` build arg — currently `d73100bd` (`Add BENCHMARK send to http2`), which is what the Dockerfile builds. The results quoted in *Validation status* were produced on `71305087` (`v1.17.4-16`), and the two revisions do not behave identically (raw POST bodies, HTTP/2 send loop), so re-run `validate.sh` on `d73100bd` before attributing any number to the current pin. Local development tree is `/Users/hzq/paozhu`. When `vendor/paozhu-src.tar.gz` is present the Dockerfile unpacks that archive instead and `PAOZHU_REF` is ignored.
 
 ## Pinned `CMakeLists.txt`

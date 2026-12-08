@@ -6,9 +6,8 @@
 # comes from the pinned src/CMakeLists.txt — a snapshot of the upstream file
 # with ENABLE_BENCHMARK=ON and the foreground main_docker.cpp entry baked in.
 
-# Base images are build-arg overridable; defaults are ubuntu:24.04 (noble LTS),
-# matching HttpArena's Ubuntu 24.04 load-generator images and most framework
-# entries. There is no official ubuntu:<release>-slim tag, so both stages use the
+# Base images are build-arg overridable; defaults are ubuntu:26.04 (resolute
+# LTS). There is no official ubuntu:<release>-slim tag, so both stages use the
 # same image — that also keeps glibc identical between build and runtime, which
 # is the hard constraint for any other swap (runtime glibc must be >= build
 # glibc; musl/alpine is not supported: package names and the linked libstdc++
@@ -16,8 +15,9 @@
 # (t64 transition; Debian calls it libssl3), and apt sources use the deb822
 # /etc/apt/sources.list.d/ubuntu.sources format.
 #   docker build --build-arg BUILD_BASE=debian:bookworm --build-arg RUNTIME_BASE=debian:bookworm-slim ...
-ARG BUILD_BASE=ubuntu:24.04
-ARG RUNTIME_BASE=ubuntu:24.04
+#   docker build --build-arg BUILD_BASE=ubuntu:24.04 --build-arg RUNTIME_BASE=ubuntu:24.04 ...
+ARG BUILD_BASE=ubuntu:26.04
+ARG RUNTIME_BASE=ubuntu:26.04
 FROM ${BUILD_BASE} AS build
 
 # Optional apt mirror for networks where the default mirrors are slow; empty
