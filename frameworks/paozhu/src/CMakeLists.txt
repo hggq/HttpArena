@@ -72,6 +72,20 @@ if((ENABLE_TSAN OR ENABLE_UBSAN) AND MSVC)
   message(FATAL_ERROR "ENABLE_TSAN/ENABLE_UBSAN are only wired for GNU/Clang/AppleClang")
 endif()
 
+# ---- Link-time optimization ----
+# This tree is a benchmark configuration: LTO is mandatory and the extra build
+# time is acceptable. Dockerfile also passes -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON;
+# this default keeps a direct `cmake -B build -S .` in sync with the image.
+option(ENABLE_LTO "Enable link-time optimization (LTO/IPO); required for benchmark builds" ON)
+if(ENABLE_LTO)
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT ipo_ok OUTPUT ipo_error LANGUAGES CXX)
+  if(NOT ipo_ok)
+    message(FATAL_ERROR "ENABLE_LTO=ON but compiler has no LTO/IPO support: ${ipo_error}")
+  endif()
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
+
 if(ENABLE_SQLITE)
   message(STATUS "ENABLE_SQLITE = ${ENABLE_SQLITE}")
 else()
