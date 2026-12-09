@@ -1,5 +1,5 @@
 # The official Bootgly kit image: PHP 8.4 + the framework + its Console and Web platforms
-ARG BOOTGLY_KIT=bootgly/bootgly.kit:1.4.4
+ARG BOOTGLY_KIT=bootgly/bootgly.kit:1.4.13
 FROM ${BOOTGLY_KIT}
 
 # The project registry and the HttpArena project, baked into the kit's projects/

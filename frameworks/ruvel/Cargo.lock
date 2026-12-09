@@ -210,9 +210,9 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "ruvel"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1024c8ddc3abbbe1921f608febdaf5718b411a5eba821a85d0fa709f6a5964f2"
+checksum = "7f4c5c092b7e03bdeabdfdd632aa91eaebe0b081d22d0e076c14501d838481f9"
 dependencies = [
  "arc-swap",
  "regex",

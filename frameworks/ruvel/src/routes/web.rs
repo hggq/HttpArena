@@ -65,11 +65,7 @@ pub fn routes(router: &mut Router) {
             .header("Content-Type", "text/plain")
     });
 
-    router.post("spec", async move |req| {
-        println!("POST specing");
-
-        req.body
-    });
+    router.post("spec", async move |req| req.body);
 
     router.post("spec/headers", async |req| {
         let mut s = String::from("");

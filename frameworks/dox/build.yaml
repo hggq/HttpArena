@@ -1,7 +1,15 @@
 # The container (DI, routers, providers, @Serialize() writers) and the
 # @Serialize() code and the DTO list are generated. No OpenAPI or jobs here.
+# protos/** in the sources: dox_grpc makes lib/generated/*.pb*.dart from
+# protos/*.proto.
 targets:
   $default:
+    sources:
+      - lib/**
+      - bin/**
+      - protos/**
+      - pubspec.yaml
+      - $package$
     builders:
       dox_builder:openapi:
         enabled: false

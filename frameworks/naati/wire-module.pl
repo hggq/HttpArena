@@ -64,7 +64,7 @@ patch_file('src/http/hconn.goose', sub {
     my ($s) = @_;
     $$s =~ s{(import http\.hmods;\n)}{$1import http.harena;\n}
         or die "hconn.goose import failed";
-    $$s =~ s{(if rc == RC_H2BODY \{\n        if c\.held > 0 \{ pf_flush_held\(c\); \}\n        c\.st = CS_H2BODY;\n        h2_body_wait_park\(idx, hc_locs\[r\.loc\]\.client_body_timeout\);\n        return;\n    \}\n)}{$1    if rc == RC_WS { arena_ws_enter(idx); return; }\n}
+    $$s =~ s{(if rc == RC_H2BODY \{\n        if c\.held > 0 \{ pf_flush_held\(c\); \}\n        c\.st = CS_H2BODY;\n        h2_body_wait_park\(idx, hc_locs\[r\.loc\]\.client_body_timeout\);\n        return;\n    \}\n)}{$1    if rc == RC_WS { arena_ws_enter(idx); return; }\n}g
         or die "hconn.goose RC_WS hook failed";
     $$s =~ s{(if st == CS_H2 \{ h2_timeout\(idx\); return; \}\n)}{$1    if st == CS_WS { hn_close(idx); return; }\n}
         or die "hconn.goose CS_WS timeout hook failed";

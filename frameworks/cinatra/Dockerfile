@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends liburing-dev \
     && rm -rf /var/lib/apt/lists/*
 
-ARG CINATRA_REF=4618b586b2c02735e636ed62d7dd9d789326d2f3
+ARG CINATRA_REF=bbfa86e35f075556ca0d6acfac8452c57000fa7b
 WORKDIR /src/cinatra
 RUN git init . \
     && git remote add origin https://github.com/qicosmos/cinatra.git \
@@ -20,6 +20,7 @@ RUN cmake -S benchmark/httparena -B build -G Ninja \
         -DHTTPARENA_FILE_IO_URING=ON \
         -DHTTPARENA_LIBDEFLATE=ON \
         -DHTTPARENA_OPENSSL_SOCKET_BIO=ON \
+        -DHTTPARENA_PICOTLS_TLS=ON \
         -DHTTPARENA_TLS_BUFFERING=OFF \
     && cmake --build build -j$(nproc) \
     && strip build/bin/httparena_server

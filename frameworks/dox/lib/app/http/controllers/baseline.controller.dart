@@ -34,6 +34,14 @@ class BaselineController {
     );
   }
 
+  /// POST /parse: the resilience suite's parser sink. Dox parses JSON,
+  /// urlencoded and multipart bodies (with its maxBodySize and
+  /// maxMultipartSize limits) before the handler runs. Dox does not
+  /// decompress request bodies, so other types are not read.
+  String parse(DoxRequest req) {
+    return req.body.length.toString();
+  }
+
   String pipeline(DoxRequest req) {
     return 'ok';
   }

@@ -1,0 +1,56 @@
+diff --git a/packages/http/src/Server/Internal/HeadReader.php b/packages/http/src/Server/Internal/HeadReader.php
+index 476642cc..f261f543 100644
+--- a/packages/http/src/Server/Internal/HeadReader.php
++++ b/packages/http/src/Server/Internal/HeadReader.php
+@@ -25,11 +25,6 @@ final class HeadReader
+ 
+     private ?RequestHead $lastHead = null;
+ 
+-    /**
+-     * @var positive-int
+-     */
+-    private int $readSize = 8192;
+-
+     /**
+      * @param 'http'|'https' $scheme the scheme of the connection
+      */
+@@ -53,7 +48,7 @@ final class HeadReader
+             if ($isKeepAlive && $this->buffer->count() === 0) {
+                 $this->buffer->drain();
+                 // Once a byte arrives, the entire remainder shares one deadline.
+-                $max = min($this->readSize, $this->config->maxHeadBytes);
++                $max = min(16 * 1024, $this->config->maxHeadBytes);
+                 $first = $this->idle !== null && $this->input instanceof Socket
+                     ? $this->idle->read($this->input, $max)
+                     : ioTimeoutOr($this->config->idleTimeout, fn() => $this->input->read($max));
+@@ -62,9 +57,6 @@ final class HeadReader
+                     return null;
+                 }
+ 
+-                // A short exchange needs little read space. Grow again if the peer fills it.
+-                $this->readSize = \strlen($first) < 2048 ? 2048 : 8192;
+-
+                 // The delimiter is part of the match. Everything after it belongs to the body or the next request.
+                 if ($this->lastWire !== null && $this->lastHead !== null && str_starts_with($first, $this->lastWire)) {
+                     $this->buffer->write(substr($first, \strlen($this->lastWire)));
+diff --git a/packages/http/src/Server/Internal/ResponseWriter.php b/packages/http/src/Server/Internal/ResponseWriter.php
+index a0d6e15e..85f3e5f3 100644
+--- a/packages/http/src/Server/Internal/ResponseWriter.php
++++ b/packages/http/src/Server/Internal/ResponseWriter.php
+@@ -149,14 +149,14 @@ final class ResponseWriter implements Writer, Closer
+             return;
+         }
+ 
+-        $shortLength = $remaining !== null && $remaining <= 8192;
++        $shortLength = $remaining !== null && $remaining <= 16 * 1024;
+         $shortChunk = $head->framing === Framing::Chunked && \strlen($bytes) <= 8192
+             && ($first === null || \strlen($first) <= 8192);
+         $ready = $first !== null || $buffered || ($shortLength && $body->isBuffered);
+ 
+         if ($ready && ($shortLength || $shortChunk)) {
+             try {
+-                $chunk = $first ?? self::readBody($body, $remaining, max: 8192);
++                $chunk = $first ?? self::readBody($body, $remaining, max: $remaining ?? 8192);
+                 $first = null;
+             } catch (\Throwable $error) {
+                 $this->write($bytes);

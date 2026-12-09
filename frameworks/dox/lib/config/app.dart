@@ -15,8 +15,10 @@ TlsOptions _tls = TlsOptions(
 AppConfig appConfig = AppConfig(
   appKey: 'httparenahttparenahttparena12345',
 
-  /// One process serves all the ports. 8080 speaks plain HTTP/1.1.
+  /// One process serves all the ports. 8080 speaks plain HTTP/1.1
+  /// (and WebSocket), and h2c for the gRPC tests.
   serverPort: HttpPorts.http1,
+  http2: true,
 
   /// The other ports, each with its own settings: 8082 is h2c, 8081 is
   /// TLS with HTTP/1.1 only, 8443 is TLS that also speaks HTTP/2. The
@@ -29,7 +31,7 @@ AppConfig appConfig = AppConfig(
     ],
   ],
 
-  /// gzip a response on a Rust thread when the client asks for gzip.
+  /// gzip a response when the client asks for gzip.
   compress: true,
 
   /// One isolate group per core: each isolate has its own heap and GC.

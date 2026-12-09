@@ -1,0 +1,860 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "b66ee0f26d451a7f394ef9603630441f",
+    "packages": [
+        {
+            "name": "league/mime-type-detection",
+            "version": "1.17.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/thephpleague/mime-type-detection.git",
+                "reference": "f5f47eff7c48ed1003069a2ca67f316fb4021c76"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/thephpleague/mime-type-detection/zipball/f5f47eff7c48ed1003069a2ca67f316fb4021c76",
+                "reference": "f5f47eff7c48ed1003069a2ca67f316fb4021c76",
+                "shasum": ""
+            },
+            "require": {
+                "ext-fileinfo": "*",
+                "php": "^7.4 || ^8.0"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.2",
+                "phpstan/phpstan": "^0.12.68",
+                "phpunit/phpunit": "^8.5.8 || ^9.3 || ^10.0 || ^11.0 || ^12.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "League\\MimeTypeDetection\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Frank de Jonge",
+                    "email": "info@frankdejonge.nl"
+                }
+            ],
+            "description": "Mime-type detection for Flysystem",
+            "support": {
+                "issues": "https://github.com/thephpleague/mime-type-detection/issues",
+                "source": "https://github.com/thephpleague/mime-type-detection/tree/1.17.0"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/frankdejonge",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/league/flysystem",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-07-09T11:49:27+00:00",
+            "published-time": "2026-07-09T11:50:09+00:00"
+        },
+        {
+            "name": "psr/clock",
+            "version": "1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/php-fig/clock.git",
+                "reference": "e41a24703d4560fd0acb709162f73b8adfc3aa0d"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/php-fig/clock/zipball/e41a24703d4560fd0acb709162f73b8adfc3aa0d",
+                "reference": "e41a24703d4560fd0acb709162f73b8adfc3aa0d",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^7.0 || ^8.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Psr\\Clock\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "PHP-FIG",
+                    "homepage": "https://www.php-fig.org/"
+                }
+            ],
+            "description": "Common interface for reading the clock.",
+            "homepage": "https://github.com/php-fig/clock",
+            "keywords": [
+                "clock",
+                "now",
+                "psr",
+                "psr-20",
+                "time"
+            ],
+            "support": {
+                "issues": "https://github.com/php-fig/clock/issues",
+                "source": "https://github.com/php-fig/clock/tree/1.0.0"
+            },
+            "time": "2022-11-25T14:36:26+00:00",
+            "published-time": "2022-11-25T14:59:22+00:00"
+        },
+        {
+            "name": "psr/log",
+            "version": "3.0.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/php-fig/log.git",
+                "reference": "f16e1d5863e37f8d8c2a01719f5b34baa2b714d3"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/php-fig/log/zipball/f16e1d5863e37f8d8c2a01719f5b34baa2b714d3",
+                "reference": "f16e1d5863e37f8d8c2a01719f5b34baa2b714d3",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.0.0"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "3.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Psr\\Log\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "PHP-FIG",
+                    "homepage": "https://www.php-fig.org/"
+                }
+            ],
+            "description": "Common interface for logging libraries",
+            "homepage": "https://github.com/php-fig/log",
+            "keywords": [
+                "log",
+                "psr",
+                "psr-3"
+            ],
+            "support": {
+                "source": "https://github.com/php-fig/log/tree/3.0.2"
+            },
+            "time": "2024-09-11T13:17:53+00:00",
+            "published-time": "2024-09-11T13:21:14+00:00"
+        },
+        {
+            "name": "symfony/polyfill-php84",
+            "version": "v1.43.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/polyfill-php84.git",
+                "reference": "22c6548499cbe5c5bb072fc0c42312dff062a015"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/polyfill-php84/zipball/22c6548499cbe5c5bb072fc0c42312dff062a015",
+                "reference": "22c6548499cbe5c5bb072fc0c42312dff062a015",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.2"
+            },
+            "type": "library",
+            "extra": {
+                "thanks": {
+                    "url": "https://github.com/symfony/polyfill",
+                    "name": "symfony/polyfill"
+                }
+            },
+            "autoload": {
+                "files": [
+                    "bootstrap.php"
+                ],
+                "psr-4": {
+                    "Symfony\\Polyfill\\Php84\\": ""
+                },
+                "classmap": [
+                    "Resources/stubs"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Nicolas Grekas",
+                    "email": "p@tchwork.com"
+                },
+                {
+                    "name": "Symfony Community",
+                    "homepage": "https://symfony.com/contributors"
+                }
+            ],
+            "description": "Symfony polyfill backporting some PHP 8.4+ features to lower PHP versions",
+            "homepage": "https://symfony.com",
+            "keywords": [
+                "compatibility",
+                "polyfill",
+                "portable",
+                "shim"
+            ],
+            "support": {
+                "source": "https://github.com/symfony/polyfill-php84/tree/v1.43.0"
+            },
+            "funding": [
+                {
+                    "url": "https://symfony.com/sponsor",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/fabpot",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nicolas-grekas",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-09-23T22:01:09+00:00",
+            "published-time": "2026-09-30T10:23:33+00:00"
+        },
+        {
+            "name": "thesis/async",
+            "version": "0.1.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/async",
+                "reference": "f9f2f43d7cc010c79ec02c64406ec04d15d47c1e"
+            },
+            "require": {
+                "php": "^8.6",
+                "thesis/dispatcher": "^0.4",
+                "thesis/source-location": "^0.2",
+                "thesis/time": "^0.4.1"
+            },
+            "suggest": {
+                "ext-pcntl": "To subscribe to Unix signals"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Async\\": "src/"
+                },
+                "files": [
+                    "src/Internal/internal.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Experimental fiber event loop with task tracing, timers, channels, locks and lazy initialization.",
+            "keywords": [
+                "async",
+                "channel",
+                "deferred",
+                "event-loop",
+                "fibers",
+                "lazy-initialization",
+                "mutex",
+                "php",
+                "semaphore",
+                "signals",
+                "streams",
+                "timers",
+                "tracing"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/async",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/dispatcher",
+            "version": "0.4.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/dispatcher",
+                "reference": "53a84ac2fa4ba7bc251edbdae6980fba97e8c81f"
+            },
+            "require": {
+                "php": "^8.4",
+                "thesis/formatter": "^0.2"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.4.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\": "src/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "A straightforward event dispatcher for PHP.",
+            "keywords": [
+                "event-dispatcher",
+                "events",
+                "php"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/dispatcher",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/exceptionally",
+            "version": "0.5.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/exceptionally",
+                "reference": "e7ae0c8921f6921ac37e384616f3732be4600bd2"
+            },
+            "require": {
+                "php": "^8.2"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.5.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\": "src/"
+                },
+                "files": [
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Turns PHP errors into exceptions from a synchronous callable.",
+            "keywords": [
+                "error-handling",
+                "exceptions",
+                "php",
+                "warnings"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/exceptionally",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/formatter",
+            "version": "0.2.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/formatter",
+                "reference": "3806644c9c39f488689b4725bcb242e95217605b"
+            },
+            "require": {
+                "php": "^8.4",
+                "thesis/source-location": "^0.2"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.2.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Formatter\\": "src/"
+                },
+                "files": [
+                    "src/Internal/internal.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Formats PHP values and names for error messages.",
+            "keywords": [
+                "error-messages",
+                "formatter",
+                "php"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/formatter",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/http",
+            "version": "0.1.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/http",
+                "reference": "0968d766e9b1722cd5ed051ed02041e3b6e45503"
+            },
+            "require": {
+                "ext-filter": "*",
+                "league/mime-type-detection": "^1.16",
+                "php": "^8.6",
+                "php-64bit": "*",
+                "psr/clock": "^1.0",
+                "psr/log": "^3.0",
+                "thesis/async": "^0.1",
+                "thesis/dispatcher": "^0.4",
+                "thesis/exceptionally": "^0.5",
+                "thesis/io": "^0.1",
+                "thesis/net": "^0.1",
+                "thesis/time": "^0.4.1"
+            },
+            "suggest": {
+                "ext-zlib": "To compress server responses"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Http\\": "src/"
+                },
+                "files": [
+                    "src/Server/Internal/Http1/internal.php",
+                    "src/Server/Internal/internal.php",
+                    "src/Server/api.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Asynchronous HTTP/1 server with routing and streamed bodies.",
+            "keywords": [
+                "async",
+                "cookies",
+                "http",
+                "http-headers",
+                "http-message",
+                "http-server",
+                "http-trailers",
+                "http1",
+                "php",
+                "query-string",
+                "router",
+                "static-files",
+                "streaming",
+                "tls"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/http",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/io",
+            "version": "0.1.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/io",
+                "reference": "3e80f641e1fc3f1d09aed550fe51a5b4e695a690"
+            },
+            "require": {
+                "php": "^8.6",
+                "php-64bit": "*",
+                "thesis/async": "^0.1",
+                "thesis/time": "^0.4"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Io\\": "src/"
+                },
+                "files": [
+                    "src/Internal/internal.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Fast binary I/O: typed byte buffer, non-blocking streams, stdio and a string reader.",
+            "keywords": [
+                "async",
+                "binary",
+                "buffer",
+                "fibers",
+                "io",
+                "non-blocking-io",
+                "php",
+                "streams",
+                "string-reader"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/io",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/net",
+            "version": "0.1.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/net",
+                "reference": "04bab8298c36aa4f77ccff203969310f25aee7e8"
+            },
+            "require": {
+                "ext-filter": "*",
+                "ext-openssl": "*",
+                "php": "^8.6",
+                "php-64bit": "*",
+                "thesis/async": "^0.1",
+                "thesis/io": "^0.1",
+                "thesis/time": "^0.4"
+            },
+            "suggest": {
+                "ext-intl": "To resolve internationalized host names (Пример.test)",
+                "ext-sockets": "To report why a connection failed (refused, unreachable) instead of a generic message"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Net\\": "src/"
+                },
+                "files": [
+                    "src/Internal/internal.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Non-blocking TCP and Unix sockets with TLS and an async DNS resolver, cancelled by the task tree.",
+            "keywords": [
+                "async",
+                "dns",
+                "fibers",
+                "networking",
+                "php",
+                "sockets",
+                "tcp",
+                "tls",
+                "unix-socket"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/net",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/source-location",
+            "version": "0.2.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/source-location",
+                "reference": "c9e93e08684abf6ce7e33896375d0ce06b9cc4b3"
+            },
+            "require": {
+                "php": "^8.4"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.2.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\SourceLocation\\": "src/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Find the file and line of a call, function or class declaration.",
+            "keywords": [
+                "backtrace",
+                "debugging",
+                "php",
+                "source-location"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/source-location",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
+            "name": "thesis/time",
+            "version": "0.4.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "thesis/packages/time",
+                "reference": "173389f10d23f51fd413a7a8a51f67d2efa30da1"
+            },
+            "require": {
+                "php": "^8.2.2",
+                "psr/clock": "^1.0",
+                "symfony/polyfill-php84": "^1.34"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.4.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Thesis\\Time\\": "src/"
+                },
+                "files": [
+                    "src/Internal/internal.php",
+                    "src/api.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Vadim Zanfir",
+                    "email": "vadimzanfir@gmail.com"
+                },
+                {
+                    "name": "Valentin Udaltsov",
+                    "email": "udaltsov.valentin@gmail.com"
+                },
+                {
+                    "name": "Contributors",
+                    "homepage": "https://github.com/thesis-php/thesis/graphs/contributors"
+                }
+            ],
+            "description": "Thesis Time provides a Time\\Duration polyfill and helpers for timeouts and elapsed time.",
+            "keywords": [
+                "clock",
+                "duration",
+                "php",
+                "polyfill",
+                "psr-20",
+                "stopwatch",
+                "time"
+            ],
+            "support": {
+                "issues": "https://github.com/thesis-php/thesis/issues",
+                "source": "https://github.com/thesis-php/thesis/tree/main/packages/time",
+                "security": "https://github.com/thesis-php/thesis/security/policy"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "dev",
+    "stability-flags": {},
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "ext-pcntl": "*",
+        "ext-zlib": "*"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.11.0"
+}

@@ -1,12 +1,14 @@
 # cinatra
 
 The benchmark service is maintained in cinatra at
-[`benchmark/httparena/`](https://github.com/qicosmos/cinatra/tree/11e9be6c04d204fdadf259a90ec98bb020078ec7/benchmark/httparena).
+[`benchmark/httparena/`](https://github.com/qicosmos/cinatra/tree/bbfa86e35f075556ca0d6acfac8452c57000fa7b/benchmark/httparena).
 This entry fetches that fixed revision and builds the cases there.
 It explicitly enables `HTTPARENA_X86_64_V3` for the benchmark host. The local
 cinatra Dockerfile instead builds the current checkout, with that option off
 by default. The benchmark target always enables TLS and gzip, including when
-cinatra's top-level SSL option is off.
+cinatra's top-level SSL option is off. The benchmark TLS listener uses
+cinatra's opt-in picotls TLS 1.3 transport (`HTTPARENA_PICOTLS_TLS=ON`, Fusion
+AES-128-GCM with an EVP fallback); cinatra's default build keeps OpenSSL.
 
 The entry requests `flagship` based on existing downstream use in
 [yalantinglibs' coro_http](https://github.com/alibaba/yalantinglibs/blob/54f9c0642386e7860e8e11ada698c484dc562d7d/README.md#standalone-sublibraries)
@@ -14,11 +16,18 @@ and [Mooncake's HTTP metadata service](https://github.com/kvcache-ai/Mooncake/bl
 The benchmark configuration remains `tuned`.
 
 The cases use cinatra's router, request/body APIs, streaming response writer,
-builtin gzip, executor-local sleep and WebSocket reader/writer. JSON is selected,
+builtin gzip, a per-worker delay timer and WebSocket reader/writer. JSON is selected,
 recomputed and serialized per request with bundled iguana. Request-local PMR
 vectors borrow immutable dataset strings. The entry is marked tuned for its PMR
 storage and native contiguous buffers for small baseline replies and TLS
 JSON/echo, plus gzip level 3 through the native response API.
+
+This revision also carries cinatra's compact connection layout with lazy upload
+buffers, in-place route parameter filling and a per-worker `/delay/{ms}` timer
+(one `steady_timer` per io thread with an exact deadline heap). Radix-tree
+lookups borrow the tree nodes and lookup keys, avoiding per-segment ownership
+copies and temporary strings. The connection drops from 11.04 to 4.91 KiB per
+connection (TLS 25.19 to 18.41).
 
 The case keeps automatic Date and disables only Server through cinatra's native
 server configuration, including WS/WSS handshakes. It omits extra Connection

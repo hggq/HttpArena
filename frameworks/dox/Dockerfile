@@ -5,6 +5,7 @@ RUN dart pub get
 COPY build.yaml ./
 COPY bin bin
 COPY lib lib
+COPY protos protos
 RUN dart run build_runner build
 RUN dart build cli --target bin/server.dart --output /app/build
 

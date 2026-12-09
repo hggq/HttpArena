@@ -5,11 +5,14 @@
   "language": "Rust",
   "type": "experimental",
   "mode": "standard",
-  "engine": "ruvel",
+  "engine": "tokio",
   "enabled": true,
   "spec": ["h1"],
+  "resilience": true,
   "tests": [
     "baseline",
+    "baseline-h2c",
+    "baseline-h2",
     "pipelined",
     "limited-conn",
     "async",
@@ -17,6 +20,7 @@
     "latency-1m",
     "latency-10k",
     "connections-1m",
+    "connections-1m-tls",
     "connections-5m"
   ],
   "completeness": {

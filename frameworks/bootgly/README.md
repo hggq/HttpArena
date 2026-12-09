@@ -17,13 +17,22 @@ https://bootgly.com
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/pipeline` | GET | Returns `ok` (plain text) |
+| `/baseline2` | GET | Sums the query parameter values (HTTP/2 on :8443 and h2c on :8082) |
 | `/baseline11` | GET | Sums the query parameter values |
 | `/baseline11` | POST | Sums the query parameters + the request body (Content-Length or chunked) |
 | `/json/{count}?m=N` | GET | First `count` dataset items with `total = price × quantity × m`; gzip through the `Compression` middleware when asked |
 | `/async-db?min=X&max=Y&limit=N` | GET | Price-range query on PostgreSQL through the async `Database` response resource |
 | `/echo` | POST | Returns the request body verbatim (`application/octet-stream`) |
+| `/static/{file}` | GET, HEAD | Files from the mounted `/data/static`, read from disk per request by the Web platform's `Statics` handler (404 when missing) |
+| `/ws` | GET (upgrade) | WebSocket echo on :8080: each text or binary message comes back as it arrived |
 
-The project lives in `projects/HttpArena/`: `HttpArena.Project.php` boots the server,
-`router/HttpArena.SAPI.php` holds the routes (the same router serves :8080 and the HTTPS
-instance on :8081, which the plain one launches as a daemon when `/certs` is mounted) and `configs/database/` maps `DATABASE_URL` and
-`DATABASE_MAX_CONN` (split across the workers' pools).
+The project lives in `projects/HttpArena/`: `HttpArena.Project.php` boots the servers,
+`router/HttpArena.SAPI.php` holds the routes and `configs/database/` maps `DATABASE_URL` and
+`DATABASE_MAX_CONN` (split across the workers' pools). The same router serves four listeners: the
+plain one on :8080 (HTTP/1.1, and HTTP/2 with prior knowledge) launches the others as daemons —
+:8082 (h2c) always, and, when `/certs` is mounted, :8081 (HTTPS, HTTP/1.1 only) and :8443 (HTTPS,
+ALPN `h2`, `http/1.1`) — and starts only once each of them answers a request, exiting with an
+error when one does not. `static` is a link to `/data/static`, the folder the `Statics` handler
+is jailed to. `/ws` upgrades the connection on the HTTP server's own port to a WebSocket session
+of an `Upgrade` endpoint (the framework's own handshake, session engine and frame codec, with its
+default limits); the endpoint is built at the top of the router file, before the workers fork.

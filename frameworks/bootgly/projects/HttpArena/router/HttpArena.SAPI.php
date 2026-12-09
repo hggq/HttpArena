@@ -4,6 +4,7 @@ namespace HttpArena\router;
 
 
 use const GET;
+use const HEAD;
 use const JSON_UNESCAPED_SLASHES;
 use const JSON_UNESCAPED_UNICODE;
 use const POST;
@@ -22,6 +23,11 @@ use Bootgly\WPI\Nodes\HTTP_Server_CLI\Request;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Response;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router;
 use Bootgly\WPI\Nodes\HTTP_Server_CLI\Router\Middlewares\Compression;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Events;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Message;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Session;
+use Bootgly\WPI\Nodes\WS_Server_CLI\Upgrade;
+use Web\App\Statics;
 
 
 // ! The 50-item dataset HttpArena mounts, read once per worker
@@ -37,7 +43,15 @@ $Integer = static function (Request $Request, string $name, int $default): int {
 
 $Compression = new Compression;
 
-return static function (Request $Request, Response $Response, Router $Router) use ($Dataset, $Integer, $Compression): Generator
+// ! The Web platform's static-file handler, jailed to `static/` (a link to the mounted /data/static)
+$Statics = new Statics(path: 'static');
+
+// ! The WebSocket endpoint `/ws` upgrades to, built before the workers fork: every message comes back
+//   as it arrived (text or binary). `anonymous`: the benchmark clients carry no identity
+$Echo = new Upgrade(anonymous: true);
+$Echo->on(Events::MessageReceived, static fn (Session $Session, Message $Message): string => $Message->payload);
+
+return static function (Request $Request, Response $Response, Router $Router) use ($Dataset, $Integer, $Compression, $Statics, $Echo): Generator
 {
    yield $Router->route('/pipeline', function (Request $Request, Response $Response) {
       return $Response->Plaintext->send('ok');
@@ -56,6 +70,19 @@ return static function (Request $Request, Response $Response, Router $Router) us
 
       return $Response->Plaintext->send((string) $sum);
    }, [GET, POST]);
+
+   // # baseline-h2 (:8443) and baseline-h2c (:8082)
+   yield $Router->route('/baseline2', function (Request $Request, Response $Response) {
+      $sum = 0;
+      foreach ($Request->queries as $value) {
+         $sum += (int) $value;
+      }
+
+      return $Response->Plaintext->send((string) $sum);
+   }, GET);
+
+   // # static-h2 (:8443) and static-tls (:8081): files read from disk per request
+   yield $Router->route('/static/:file*', $Statics, [GET, HEAD]);
 
    // # 8gbit (:8081): the body comes back verbatim, Content-Length or chunked
    yield $Router->route('/echo', function (Request $Request, Response $Response) {
@@ -113,6 +140,11 @@ return static function (Request $Request, Response $Response, Router $Router) us
             $Response(code: 500, body: $Throwable->getMessage());
          }
       });
+   }, GET);
+
+   // # echo-ws, echo-ws-pipeline and echo-ws-limited (:8080): the HTTP server's own port
+   yield $Router->route('/ws', function (Request $Request, Response $Response) use ($Echo) {
+      return $Response->upgrade($Echo);
    }, GET);
 
    yield $Router->route('/*', function (Request $Request, Response $Response) {

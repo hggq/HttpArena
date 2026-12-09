@@ -23,7 +23,15 @@
     "json-comp",
     "json-tls",
     "async-db",
-    "8gbit"
+    "8gbit",
+    "baseline-h2",
+    "static-h2",
+    "baseline-h2c",
+    "json-h2c",
+    "static-tls",
+    "echo-ws",
+    "echo-ws-pipeline",
+    "echo-ws-limited"
   ],
   "maintainers": [
     "rodrigoslayertech"
