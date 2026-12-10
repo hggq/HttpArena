@@ -72,6 +72,16 @@ var options = new EngineOptions
         //
         //     cat /proc/sys/net/ipv4/tcp_available_ulp   # wanted: tls
         TxKernelTls = kernelTls,
+
+        // A client that sends nothing for 10 s, between requests or within one, is let go, and so is one that
+        // stops reading once a flush has waited 10 s. The held-connection profiles send every 4 s.
+        ReadTimeoutMs = 10_000,
+        SendTimeoutMs = 10_000,
+
+        // A busy reactor hands connections to an idle one. Loads are compared every 750 ms, as a profile's
+        // load settles within seconds rather than the minute ioxide's default waits.
+        Rebalance = true,
+        RebalanceIntervalMs = 750,
     },
 };
 
