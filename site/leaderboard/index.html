@@ -520,7 +520,9 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   // number; this is the rest of it, so a cell can be interrogated rather than
   // only read.
   var DT_ROWS=[
-    ['rps','Requests/sec',1],['cpu','CPU'],['cpu_per_req_us','CPU / req','us'],
+    ['rps','Requests/sec',1],['even_rps','Even req/s',1],['skew_ratio','Skewed / even'],
+    ['even_cpu','Even CPU'],['even_cpu_per_req_us','Even CPU / req','us'],
+    ['cpu','CPU'],['cpu_per_req_us','CPU / req','us'],
     ['memory','Memory'],['avg_latency','Avg latency'],['p99_latency','p99'],
     ['p99_9_latency','p99.9'],['rate_ratio','Rate held'],['target_rate','Target rate',1],
     ['bandwidth','Bandwidth'],['input_bw','Ingress BW'],

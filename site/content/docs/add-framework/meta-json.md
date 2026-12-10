@@ -48,6 +48,7 @@ Create a `meta.json` file in your framework directory:
 | `baseline` | HTTP/1.1 | `/baseline11` |
 | `pipelined` | HTTP/1.1 | `/pipeline` |
 | `limited-conn` | HTTP/1.1 | `/baseline11` |
+| `uneven-con` | HTTP/1.1 | `/baseline11` (the baseline GET; measured again with the connections of all but two of the server's CPUs quiet) |
 | `async` | HTTP/1.1 | `/delay/{ms}` |
 | `latency-1m` | HTTP/1.1 | `/baseline11` (fixed 1M req/s) |
 | `latency-10k` | HTTP/1.1 | `/baseline11` (fixed 10K req/s) |

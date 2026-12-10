@@ -18,6 +18,7 @@
     "connections-1m", "connections-1m-tls",
     "pipelined",
     "limited-conn",
+    "uneven-con",
     "async",
     "json-comp",
     "json-tls",

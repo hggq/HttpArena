@@ -13,6 +13,7 @@
     "connections-1m",
     "pipelined",
     "limited-conn",
+    "uneven-con",
     "json-comp",
     "json-tls",
     "8gbit",

@@ -61,6 +61,13 @@ CATALOG = [
         # application handler to await in.
         ("async", "Async Delay", "A 10ms wait named in the route, at 32K held connections.",
                                                     [32000],             [32000],         True,True,False),
+        # Uneven-con: the baseline GET on 64,000 connections, measured with every
+        # connection busy and again once the connections of all but two of the server's
+        # CPUs have gone quiet. The rps is the second window's; the row keeps the
+        # first's (even_rps) and the ratio (skew_ratio). Reference-only while
+        # the first field is measured.
+        ("uneven-con", "UNEVEN-CON", "The baseline GET once the connections of all but two of the server's CPUs have gone quiet, 1,024 busy (reference).",
+                                                    [64000],             [64000],         False,False,False),
         # The held-connection profiles: a fleet of keep-alive connections held
         # open, with the baseline GET paced across it at one request per
         # connection every four seconds. They sit here because what they vary is
@@ -186,7 +193,11 @@ TPL_FIELDS = ("tpl_baseline", "tpl_json", "tpl_upload", "tpl_static", "tpl_async
 # other ~2,300 rows in data.js do not each grow four nulls.
 EFF_FIELDS = ("cpu_usec", "cpu_per_req_us", "rate_ratio", "target_rate",
               "p99_9_latency", "connections_open", "p50_latency",
-              "connections_reached", "ramp_stopped")
+              "connections_reached", "ramp_stopped",
+              # uneven-con: the window with every connection busy (its rate and
+              # the server's CPU over it), and the skewed one's rps (the
+              # row's) over it
+              "even_rps", "skew_ratio", "even_cpu", "even_cpu_per_req_us")
 
 # Map each benchmark profile to its Knowledge Base "Implementation Guidelines"
 # page (docs ids differ from profile ids; TLS gRPC variants share one page).
@@ -194,6 +205,7 @@ PROFILE_DOC = {
     "baseline":         "test-profiles/h1/baseline/implementation",
     "pipelined":        "test-profiles/h1/pipelined/implementation",
     "limited-conn":     "test-profiles/h1/short-lived/implementation",
+    "uneven-con":       "test-profiles/h1/uneven-con/implementation",
     "json-comp":        "test-profiles/h1/json-compressed/implementation",
     "json-tls":         "test-profiles/h1/json-tls/implementation",
     "8gbit":           "test-profiles/h1/8gbit/implementation",
