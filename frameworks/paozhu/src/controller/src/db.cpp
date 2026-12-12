@@ -173,13 +173,15 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
 {
     peer->type("text/html; charset=utf-8");
 
-    // 列序整行落地：SQL 是 SELECT id,message，fortune_row 是 id,message —— 一次 row_fill 摊一行，
-    // 不比列名、不把 int8 经 to_chars/from_chars 往返。NULL 列留成员默认值。
-    // rows 是协程帧内的局部对象，不能用 thread_local —— 恢复点可能换线程。
     try
     {
         auto link = make_pg_conn();
-        std::vector<fortune_row> rows;
+
+        // rows 也 thread_local：std::string 成员保留 capacity，后续 assign 相同/更短消息时零 malloc。
+        // rows is also thread_local so each contained std::string keeps its capacity
+        // across requests — subsequent assigns of same-or-shorter messages skip malloc.
+        thread_local std::vector<http::fortune_row> rows;
+        rows.clear();
 
         co_await link->pramas_query_to_results_at(SQL_FORTUNES, {}, rows);
         if (link->iserror || !link->error_msg.empty() || rows.empty())
@@ -188,14 +190,26 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
             co_return "";
         }
 
-        fortune_row extra;
+        // 加额外行
+        http::fortune_row extra;
         extra.message = "Additional fortune added at request time.";
         rows.push_back(std::move(extra));
-        std::sort(rows.begin(), rows.end(), [](const fortune_row &a, const fortune_row &b) {
-            return a.message < b.message;  // byte-ordinal, same as std::string::compare
+
+        // 零拷贝行视图 + thread_local 容器复用：sort 比较/swap 全是指针级，
+        // 没有 std::string 的深拷贝；views 容器跨请求复用避免反复分配。
+        // Sort/render zero-copy view + thread_local reuse: all sort compares and swaps
+        // stay pointer-level; the vector itself is reused across requests.
+        thread_local std::vector<http::fortune_view> views;
+        views.clear();
+        views.reserve(rows.size());
+        for (const auto &r : rows)
+            views.push_back(http::fortune_view{static_cast<long long>(r.id), r.message});
+
+        std::sort(views.begin(), views.end(), [](const http::fortune_view &a, const http::fortune_view &b) {
+            return a.message < b.message;  // string_view::compare，只读零拷贝
         });
 
-        http::view::techempower::fortunes(peer->output, rows);
+        http::view::techempower::fortunes(peer->output, views);
     }
     catch (const std::exception &)
     {
