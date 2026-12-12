@@ -17,6 +17,10 @@ namespace
 {
     const std::string PG_DB_TAG = "pg";
 
+    // 全局额外行消息：static constexpr string_view，零运行期开销，直接指向只读段
+    // Global extra-row message: static constexpr string_view, zero runtime cost, points directly to rodata
+    static constexpr std::string_view FORTUNES_EXTRA_MSG = "Additional fortune added at request time.";
+
     // 列序版：整行落地按成员下标取列，别名和列名都不参与匹配，写这条 SQL 时唯一要保证的是
     // "列的顺序 == arena_db_item_t 的成员顺序"。
     const std::string SQL_ITEMS_BY_PRICE_AT =
@@ -176,40 +180,61 @@ asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
     try
     {
         auto link = make_pg_conn();
+        orm::pg_wire_result rs;
+        orm::pg_prepared_weak_ptr used;
 
-        // rows 也 thread_local：std::string 成员保留 capacity，后续 assign 相同/更短消息时零 malloc。
-        // rows is also thread_local so each contained std::string keeps its capacity
-        // across requests — subsequent assigns of same-or-shorter messages skip malloc.
-        thread_local std::vector<http::fortune_row> rows;
-        rows.clear();
-
-        co_await link->pramas_query_to_results_at(SQL_FORTUNES, {}, rows);
-        if (link->iserror || !link->error_msg.empty() || rows.empty())
+        co_await link->async_query_prepared_wire_all(SQL_FORTUNES, {}, {}, rs, used);
+        if (link->iserror || !link->error_msg.empty())
+        {
+            respond_db_error(peer, "database query failed");
+            co_return "";
+        }
+        static constexpr std::array<std::uint32_t, 2> oids = {23, 25};
+        if (rs.col_names.size() != 2 || rs.col_oids.size() != 2 || rs.col_formats.size() != 2 ||
+            rs.col_names[0] != "id" || rs.col_names[1] != "message" ||
+            !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
+            (rs.col_formats[0] != 0 && rs.col_formats[0] != 1) || rs.col_formats[1] != 0 ||
+            rs.row_count() == 0)
         {
             respond_db_error(peer, "database query failed: schema or empty fortune");
             co_return "";
         }
 
-        // 加额外行
-        http::fortune_row extra;
-        extra.message = "Additional fortune added at request time.";
-        rows.push_back(std::move(extra));
+        // thread_local fortune_view 容器（纯指针，无堆内存，安全跨协程复用）
+        // thread_local fortune_view vector (pointer-only, no heap — safe across coroutines)
+        thread_local std::vector<http::fortune_view> rows;
+        rows.clear();
+        rows.reserve(rs.row_count() + 1);
+        std::vector<orm::col_value_variant> row;
+        std::vector<std::string> row_backing;
+        for (std::size_t i = 0; i < rs.row_count(); ++i)
+        {
+            const std::int64_t *id      = nullptr;
+            const std::string_view *message = nullptr;
+            if (rs.decode_row(i, row, row_backing) && row.size() == 2)
+            {
+                id      = std::get_if<std::int64_t>(&row[0]);
+                message = std::get_if<std::string_view>(&row[1]);
+            }
+            if (!id || !message)
+            {
+                respond_db_error(peer, "database query failed: fortune row");
+                co_return "";
+            }
+            rows.push_back(http::fortune_view{*id, *message});
+        }
 
-        // 零拷贝行视图 + thread_local 容器复用：sort 比较/swap 全是指针级，
-        // 没有 std::string 的深拷贝；views 容器跨请求复用避免反复分配。
-        // Sort/render zero-copy view + thread_local reuse: all sort compares and swaps
-        // stay pointer-level; the vector itself is reused across requests.
-        thread_local std::vector<http::fortune_view> views;
-        views.clear();
-        views.reserve(rows.size());
-        for (const auto &r : rows)
-            views.push_back(http::fortune_view{static_cast<long long>(r.id), r.message});
+        // 加额外行（message 指向只读段 FORTUNES_EXTRA_MSG，静态生命周期）
+        // Extra row: message points to rodata FORTUNES_EXTRA_MSG, static lifetime
+        rows.push_back(http::fortune_view{0, FORTUNES_EXTRA_MSG});
 
-        std::sort(views.begin(), views.end(), [](const http::fortune_view &a, const http::fortune_view &b) {
-            return a.message < b.message;  // string_view::compare，只读零拷贝
+        // string_view sort：比较/swap 全是指针级，零深拷贝
+        // string_view sort: all compares and swaps stay pointer-level, zero deep copies
+        std::sort(rows.begin(), rows.end(), [](const http::fortune_view &a, const http::fortune_view &b) {
+            return a.message < b.message;
         });
 
-        http::view::techempower::fortunes(peer->output, views);
+        http::view::techempower::fortunes(peer->output, rows);
     }
     catch (const std::exception &)
     {
