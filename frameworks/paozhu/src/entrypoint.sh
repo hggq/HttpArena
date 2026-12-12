@@ -202,57 +202,6 @@ wait_listeners() {
     return 1
 }
 
-# ── Static cache warmup ──────────────────────────────────────────────────
-# /static/* 走框架原生三层缓存：L1 线程私有 raw+br+gzip（≤512KB），
-# L2 temp/statichtml 磁盘压缩缓存（按源文件 size+mtime 键，跨线程共享），
-# L3 未命中时读源文件流式压缩。预热让监听线程首轮就把 L1 与共享的 L2
-# 填好；未预热线程首次请求仍会懒加载。
-# Accept-Encoding 与 h2load 一致（br;q=1, gzip;q=0.8），让预热 curl 本身
-# 也走 br 命中路径。
-warm_static() {
-    local base="$1" f n
-    for f in /data/static/*; do
-        case "$f" in *.br|*.gz) continue ;; esac
-        [ -f "$f" ] || continue
-        n="${f##*/}"
-        curl -sf --max-time 5 \
-             -H 'Accept-Encoding: br;q=1, gzip;q=0.8' \
-             "$base/static/$n" -o /dev/null 2>/dev/null || true
-    done
-}
-# 起服 0.5s 后即打批量预热路由（监听若未就绪按 0.25s 间隔补打，实测本机
-# 首连成功约 0.73s）；预热成功后隔 1s 再打逐文件请求；监听探测挪到预热
-# 之后兜底（探测本身最长 30s，放在最前会把热身边缘推迟到就绪探测完成）。
-sleep 0.5
-
-if [ -d /data/static ]; then
-    # 一发请求服务端批量预热路由：/hotcachestaticfile 把 sitepath/static 下
-    # 所有 ≤512KB 源文件（含 .br/.gz 兄弟槽）整体装进框架全局 L1，首个文件
-    # 请求即免锁命中，不会再出现冷启动压缩/读盘惊群。h2c 口优先，HTTP/1 兜底。
-    hot_ok=0
-    for ((i = 1; i <= 60; i++)); do
-        if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-            break
-        fi
-        if curl -sf --max-time 2 --http2-prior-knowledge \
-             -H 'Accept-Encoding: br;q=1, gzip;q=0.8' \
-             http://localhost:8082/hotcachestaticfile -o /dev/null 2>/dev/null ||
-           curl -sf --max-time 2 \
-             -H 'Accept-Encoding: br;q=1, gzip;q=0.8' \
-             http://localhost:8080/hotcachestaticfile -o /dev/null 2>/dev/null; then
-            hot_ok=1
-            printf '[warm] hotcachestaticfile ok (attempt %s)\n' "$i"
-            break
-        fi
-        sleep 0.25
-    done
-    [ "$hot_ok" -eq 1 ] || printf '[warn] hotcachestaticfile warmup failed\n' >&2
-    # 让全局 L1 的发布与监听线程各自的热点表回填空转一轮，再打逐文件请求。
-    sleep 1
-    # 逐文件请求仍保留：覆盖 >512KB 大文件、L2 懒加载与 h1/h2 两条发送路径。
-    warm_static http://localhost:8080
-    warm_static http://localhost:8082
-fi
 wait_listeners
 
 wait "$SERVER_PID" || true

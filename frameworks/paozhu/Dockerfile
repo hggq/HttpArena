@@ -46,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Pinned so mini_project.sh, the controller generator and the CMake entry point
 # stay in sync with the scaffold this entry was written against.
-ARG PAOZHU_REF=f2d88304eb02a754fb9bf663f37bf4e2f1fb5fa8
+ARG PAOZHU_REF=c89ef2f85f9b48cc13a2f4a1c30c0a0f2d4c5ae3
 WORKDIR /paozhu
 # Prefer a source archive shipped in the build context (offline / slow-GitHub
 # environments); otherwise fetch the pinned revision from codeload. The direct
@@ -70,9 +70,18 @@ RUN bash mini_project.sh && \
     unzip -q -o asio.zip
 
 COPY src/controller/ /paozhu/controller/
+# The /fortunes body is a paozhu view template: `paozhu_cli view` below compiles
+# it into viewsrc/ and registers key "techempower/fortunes". The template sits one
+# level under view/ on purpose — templatefiletoframe_hcpp() derives the namespace
+# from the path segments after viewsrc/ and drops the leading character of the
+# first one, so a top-level view/fortunes.html would define
+# http::view::iewsrc::view::fortunes while regviewmethod.hpp registers
+# http::view::fortunes (and viewsrc.h declares it inside an anonymous namespace).
+COPY src/view/ /paozhu/view/
 # The /json and /async-db bodies are paozhu JSON reflection types; the build
 # below runs paozhu_cli json to generate their json_encode / json_decode.
 COPY src/libs/types/arena_json.h /paozhu/libs/types/arena_json.h
+COPY src/libs/types/arena_json_view.h /paozhu/libs/types/arena_json_view.h
 COPY src/conf/ /paozhu/conf/
 
 # WebSocket /ws echo comes from the pinned PAOZHU_REF source: it ships
@@ -82,8 +91,8 @@ COPY src/conf/ /paozhu/conf/
 
 # A macOS-created build context can carry AppleDouble ._* sidecars. CMake globs
 # every .cpp under controller/src, so ._arena.cpp would be compiled as C++.
-RUN find /paozhu/controller /paozhu/conf -type f -name '._*' -delete && \
-    find /paozhu/controller /paozhu/conf -type f -name '.DS_Store' -delete
+RUN find /paozhu/controller /paozhu/conf /paozhu/view -type f -name '._*' -delete && \
+    find /paozhu/controller /paozhu/conf /paozhu/view -type f -name '.DS_Store' -delete
 
 # src/CMakeLists.txt already defaults ENABLE_BENCHMARK to ON and compiles
 # startup/main_docker.cpp in every config, so no build-time patching is needed.
@@ -98,8 +107,11 @@ COPY src/startup/main_docker.cpp /paozhu/startup/main_docker.cpp
 COPY cost_define.h /paozhu/common/cost_define.h
 # paozhu_cli json is paozhu's JSON reflection generator: it scans libs/ for
 # annotated structs, writes <header>_jsonreflect.cpp beside each one and
-# regenerates common/json_reflect_headers.h. The server build after it picks
-# the new sources up through CMake's CONFIGURE_DEPENDS globs.
+# regenerates common/json_reflect_headers.h. paozhu_cli view compiles view/
+# templates into viewsrc/view/*.cpp and rewrites the two registration headers
+# under viewsrc/include/. Non-interactive: `view` parses every changed template
+# (the interactive picker is `paozhu_cli` with no subcommand). The server build
+# after them picks the new sources up through CMake's CONFIGURE_DEPENDS globs.
 RUN cmake -B build -S . \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
@@ -107,6 +119,9 @@ RUN cmake -B build -S . \
     cmake --build build --target paozhu_cli -j"$(nproc)" && \
     ./bin/paozhu_cli json && \
     test -f libs/types/arena_json_jsonreflect.cpp && \
+    ./bin/paozhu_cli view && \
+    test -f viewsrc/view/techempower/fortunes.cpp && \
+    grep -q 'techempower/fortunes' viewsrc/include/regviewmethod.hpp && \
     cmake --build build -j"$(nproc)"
 
 FROM ${RUNTIME_BASE}

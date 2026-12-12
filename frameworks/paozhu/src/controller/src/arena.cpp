@@ -4,6 +4,7 @@
 #include "func.h"
 #include "types/arena_json.h"
 #include "json_reflect_headers.h"
+#include "types/arena_json_view.h"
 
 #include <asio/steady_timer.hpp>
 #include <asio/this_coro.hpp>
@@ -238,78 +239,77 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         peer->output = "{}";
         co_return "";
     }
-    // 零拷贝：json_encode_view 直接读源行的 const 引用，仅 total 逐请求计算写入
-    // 栈上 arena_item_t_view_t，无 item 拷贝、无 arena_response_t 中间结构。
+    // Zero-copy: response_view wraps the immutable dataset vector with a
+    // per-request slice size; the encode callback fills the computed total
+    // field on a stack-allocated item view, no item copy, no response struct.
     peer->output.clear();
     peer->output.reserve(32 + static_cast<std::size_t>(count) * 256);
-    peer->output += "{\"items\":[";
-    http::json_encode_view(
-        peer->output, items, static_cast<unsigned int>(count),
+    http::json_encode(
+        peer->output,
+        http::arena_response_view_t{&items, static_cast<unsigned int>(count)},
         [multiplier](http::arena_item_t_view_t &v) {
-            v.total = v.src->price * v.src->quantity * static_cast<int>(multiplier);
+            v.total = static_cast<long long>(v.src->price) * v.src->quantity * multiplier;
         },
         false);
-    peer->output += "],\"count\":";
-    peer->output += std::to_string(count);
-    peer->output += "}";
     co_return "";
 }
 
-//@urlpath(null,hotcachestaticfile)
-asio::awaitable<std::string> arena_hotcachestaticfile(std::shared_ptr<httppeer> peer)
-{
-    // 框架三层静态缓存的批量预热入口：一次请求把 /data/static 下所有
-    // ≤512KB 的源文件装进全局 L1（raw + .br/.gz 兄弟槽）。HttpArena 容器
-    // 固定 wwwpath=/data，与 server.conf 一致，硬编码省掉每次请求的 sitepath
-    // 拷贝和 '/' 补全。键与 get_fileinfo() 拼 sendfilename 逐字节对齐。
-    std::string root = "/data/static";
+////@urlpath(null,hotcachestaticfile)
+// asio::awaitable<std::string> arena_hotcachestaticfile(std::shared_ptr<httppeer> peer)
+// {
+//     // 框架三层静态缓存的批量预热入口：一次请求把 /data/static 下所有
+//     // ≤512KB 的源文件装进全局 L1（raw + .br/.gz 兄弟槽）。HttpArena 容器
+//     // 固定 wwwpath=/data，与 server.conf 一致，硬编码省掉每次请求的 sitepath
+//     // 拷贝和 '/' 补全。键与 get_fileinfo() 拼 sendfilename 逐字节对齐。
+//     std::string root = "/data/static";
 
-    unsigned int warmed = 0;
-    unsigned int skipped = 0;
-    std::error_code ec;
-    std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
-    while (!ec && it != std::filesystem::directory_iterator{})
-    {
-        const std::string path = it->path().string();
-        const std::string ext  = get_fileext(path);
-        it.increment(ec);
-        if (ext == "br" || ext == "gz")
-        {
-            continue; // 兄弟文件随源文件一起挂进对应 codec 槽
-        }
-        struct stat st {};
-        if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-            static_cast<std::size_t>(st.st_size) > STATIC_MEM_MAX_FILE_SIZE)
-        {
-            ++skipped;
-            continue;
-        }
-        auto entry = static_mem_lookup(path, st);
-        if (!entry)
-        {
-            std::string content;
-            if (static_mem_read_file(path, st, content))
-            {
-                entry = static_mem_store_raw(path, st, std::move(content));
-            }
-        }
-        if (!entry)
-        {
-            ++skipped;
-            continue;
-        }
-        if (mime_compress.count(ext) > 0)
-        {
-            static_mem_load_sibling(entry, path, st, true);
-            static_mem_load_sibling(entry, path, st, false);
-        }
-        ++warmed;
-    }
-    peer->status(200);
-    peer->type("text/plain");
-    peer->output = "warm=" + std::to_string(warmed) + " skip=" + std::to_string(skipped);
-    co_return "";
-}
+//     unsigned int warmed = 0;
+//     unsigned int skipped = 0;
+//     std::error_code ec;
+//     std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+//     while (!ec && it != std::filesystem::directory_iterator{})
+//     {
+//         const std::string path = it->path().string();
+//         const std::string ext  = get_fileext(path);
+//         it.increment(ec);
+//         if (ext == "br" || ext == "gz")
+//         {
+//             continue; // 兄弟文件随源文件一起挂进对应 codec 槽
+//         }
+//         struct stat st {};
+//         if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+//             static_cast<std::size_t>(st.st_size) > STATIC_MEM_MAX_FILE_SIZE)
+//         {
+//             ++skipped;
+//             continue;
+//         }
+//         auto entry = static_mem_lookup(path, st);
+//         if (!entry)
+//         {
+//             std::string content;
+//             if (static_mem_read_file(path, st, content))
+//             {
+//                 entry = static_mem_store_raw(path, st, std::move(content));
+//             }
+//         }
+//         if (!entry)
+//         {
+//             ++skipped;
+//             continue;
+//         }
+//         if (mime_compress.count(ext) > 0)
+//         {
+//             // 一站式预热：读源旁 .br/.gz、挂 L1 双槽，并由框架把正文镜像进
+//             // temp/statichtml 的 L2 缓存目录；业务目录保持只读。
+//             static_mem_warmup_compressed_both(entry, path, st);
+//         }
+//         ++warmed;
+//     }
+//     peer->status(200);
+//     peer->type("text/plain");
+//     peer->output = "warm=" + std::to_string(warmed) + " skip=" + std::to_string(skipped);
+//     co_return "";
+// }
 
 //@urlpath(null,delay/:ms)
 asio::awaitable<std::string> arena_delay(std::shared_ptr<httppeer> peer)
