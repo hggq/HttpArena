@@ -3,7 +3,7 @@
     "id": "rpi-1",
     "name": "Raspberry Pi 4 (arm64)",
     "host": "rpi",
-    "date": "2026-11-29",
+    "date": "2026-12-12",
     "cpu": "Cortex-A72",
     "cores": "4",
     "threads": "4",
@@ -15,7 +15,7 @@
     "governor": "performance",
     "arch": "aarch64",
     "cpu_max_mhz": "1800",
-    "commit": "418836d02",
+    "commit": "c4e798a17",
     "tcp": {
       "lo_mtu": "1500",
       "congestion": "cubic",
@@ -23,7 +23,7 @@
       "rmem_max": "7500000",
       "wmem_max": "7500000"
     },
-    "main_commit": "ce84005090fa98eedb8f6cc03aebad6a295d4340",
-    "main_commit_date": "2026-11-27T12:08:07Z"
+    "main_commit": "b9ac270d2c3310e25156f1d7777f5097f74afbee",
+    "main_commit_date": "2026-12-09T14:26:22Z"
   }
 ]

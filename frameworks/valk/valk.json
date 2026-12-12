@@ -1,11 +1,11 @@
 {
     "src": "src",
-    "use": "0.10.8",
+    "use": "0.10.14",
     "dependencies": {
         "grpc": {
             "src": "github.com/0xlorenz/valk-grpc",
             "version": "0.1.x",
-            "current": "0.1.4"
+            "current": "0.1.6"
         },
         "postgres": {
             "src": "github.com/0xlorenz/valk-postgres",

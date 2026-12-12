@@ -20,7 +20,6 @@ Endpoint                         Reply                       Profiles
                                                              json-h2c
 ``POST /echo`` + body            the body, unchanged         8gbit
 ``GET  /delay/{ms}``             ``{ms}`` after waiting      async
-``GET  /async-db?min=&max=&limit=``  ``items`` rows          async-db
 ``GET  /fortunes``               rendered HTML table         fortunes
 ``GET  /static/{file}``          file from /data/static      static-tls, static-h2
 ===============================  ==========================  =====================
@@ -90,6 +89,8 @@ def _http_route(listen: str, http_workers: int, **extra) -> dict:
         "inline_response_fast_path": True,
         "compression_enabled": True,
         "compression_threshold_bytes": 256,
+        # The only request header a handler reads (/static).
+        "forward_headers": ["accept-encoding"],
         **extra,
     }
     return {
@@ -221,7 +222,7 @@ def _build_json(qs: dict[str, list[str]], count: int) -> tuple[bytes, dict]:
     it per request when the client advertises an encoding, so `json` and
     `json-comp` both measure real serialization and compression work."""
     m = _query_int(qs, "m", 1)
-    count = min(count, len(DATASET))
+    count = max(0, min(count, len(DATASET)))
     items = [
         {
             "id": d["id"],
@@ -242,10 +243,6 @@ def _build_json(qs: dict[str, list[str]], count: int) -> tuple[bytes, dict]:
 # ---------- database ----------
 
 _POOL = None
-
-ITEM_COLUMNS = (
-    "id, name, category, price, quantity, active, tags, rating_score, rating_count"
-)
 
 
 class _DbError(Exception):
@@ -288,39 +285,6 @@ def _fetch(sql: str, params: tuple = (), one: bool = False):
             return cur.fetchone() if one else cur.fetchall()
     except Exception:  # noqa: BLE001
         raise _DbError(500) from None
-
-
-def _item_row(r) -> dict:
-    tags = r[6]
-    return {
-        "id": r[0],
-        "name": r[1],
-        "category": r[2],
-        "price": r[3],
-        "quantity": r[4],
-        "active": r[5],
-        # tags is a JSONB column, so it arrives as text unless a codec is set
-        "tags": _json.loads(tags) if isinstance(tags, str) else tags,
-        "rating": {"score": r[7], "count": r[8]},
-    }
-
-
-def _async_db(qs: dict[str, list[str]]) -> tuple[bytes, dict]:
-    """A missing database is not an error here: the profile's other listeners
-    have to keep serving, so an unreachable pool degrades to an empty result."""
-    try:
-        rows = _fetch(
-            f"SELECT {ITEM_COLUMNS} FROM items WHERE price BETWEEN %s AND %s LIMIT %s",
-            (
-                _query_int(qs, "min", 10),
-                _query_int(qs, "max", 50),
-                max(1, min(_query_int(qs, "limit", 50), 50)),
-            ),
-        )
-    except _DbError:
-        return b'{"items":[],"count":0}', JSON_META
-    items = [_item_row(r) for r in rows]
-    return _dumps({"count": len(items), "items": items}), JSON_META
 
 
 # ---------- fortunes ----------
@@ -385,12 +349,15 @@ def _delay(raw: str) -> tuple[bytes, dict]:
 # ---------- dispatch ----------
 
 def _baseline(message: Message, qs: dict[str, list[str]]) -> tuple[bytes, dict]:
+    return str(_query_int(qs, "a", 0) + _query_int(qs, "b", 0)).encode(), TEXT_META
+
+
+def _baseline_post(message: Message, qs: dict[str, list[str]]) -> tuple[bytes, dict]:
     total = _query_int(qs, "a", 0) + _query_int(qs, "b", 0)
-    if message.metadata.get("http_method") == "POST":
-        try:
-            total += int(bytes(message.payload).decode().strip())
-        except (ValueError, UnicodeDecodeError):
-            pass
+    try:
+        total += int(bytes(message.payload).decode().strip())
+    except (ValueError, UnicodeDecodeError):
+        pass
     return str(total).encode(), TEXT_META
 
 
@@ -400,9 +367,8 @@ EXACT_ROUTES = {
     ("GET", "/pipeline"): lambda m, qs: (b"ok", TEXT_META),
     ("GET", "/baseline11"): _baseline,
     ("GET", "/baseline2"): _baseline,
-    ("POST", "/baseline11"): _baseline,
+    ("POST", "/baseline11"): _baseline_post,
     ("POST", "/echo"): lambda m, qs: (m.payload, OCTET_META),
-    ("GET", "/async-db"): lambda m, qs: _async_db(qs),
     ("GET", "/fortunes"): lambda m, qs: _fortunes(),
 }
 
@@ -486,7 +452,14 @@ def _worker_count() -> int:
         n = int(os.environ.get("MQB_WORKERS", "0"))
     except ValueError:
         n = 0
-    return n if n > 0 else (os.cpu_count() or 1)
+    return n if n > 0 else _cpu_count()
+
+
+def _cpu_count() -> int:
+    # The CPUs this container may run on; `os.cpu_count()` reports the host's.
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
 
 
 def _set_pdeathsig() -> None:
@@ -506,7 +479,7 @@ def main() -> None:
     workers = _worker_count()
     if workers <= 1 or not hasattr(os, "fork"):
         # Single process: use all cores for HTTP accept loops (prior default).
-        _run_worker(os.cpu_count() or 1)
+        _run_worker(_cpu_count())
         return
 
     # Fan out one serving process per core. Fork BEFORE creating the pool / Rust

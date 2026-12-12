@@ -1,0 +1,5 @@
+{
+  "framework": "mq-bridge-grpc",
+  "tls": "pass",
+  "check": "none"
+}

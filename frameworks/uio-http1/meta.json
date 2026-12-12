@@ -1,0 +1,41 @@
+{
+  "display_name": "uio-http1",
+  "language": "Go",
+  "type": "experimental",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": true,
+    "request": true,
+    "response": true
+  },
+  "engine": "uio",
+  "description": "uhttp on uio v1.11.0, pure-async HTTP/1.1 server with SO_REUSEPORT across uio's event loops, 1 MiB MaxBodyBytes, bounded per-connection MaxOutboundBuffered (32 KiB plaintext / 256 KiB TLS), and stall timeouts (10s body, 2s/5s write). Routing and path/query binding go through uhttp.ServeMux and uhttp.Request; each connection's turn parses requests with zero-copy head views (batching consecutive bodyless keep-alive pipelined requests) and dispatches handlers onto uio's elastic work-borrowing shardpool executor without a goroutine per connection. /delay suspends requests via uhttp.Defer and Go runtime timers; /echo streams bodies via Request.SpliceTo; /json serializes with encoding/json behind uhttp/middleware.CompressWith (gzip); /static streams from disk per request via ResponseWriter.SendFile and bounded write buffers, selecting pre-compressed .br/.gz siblings from Accept-Encoding. TLS on :8081 and live-rotatable TLS on :9000 run through utls (ALPN http/1.1, TLS 1.2/1.3 AEAD suites). /async-db and /fortunes share a pgxpool sized from DATABASE_MAX_CONN, with /fortunes rendered per request through a-h/templ.",
+  "repo": "https://github.com/urpc/uio",
+  "enabled": true,
+  "tls_check": true,
+  "resilience": true,
+  "spec": [
+    "h1"
+  ],
+  "tests": [
+    "baseline",
+    "pipelined",
+    "limited-conn",
+    "uneven-con",
+    "async",
+    "latency-1m",
+    "latency-10k",
+    "connections-1m",
+    "connections-1m-tls",
+    "json-comp",
+    "json-tls",
+    "8gbit",
+    "static-tls",
+    "async-db",
+    "fortunes"
+  ],
+  "maintainers": [
+    "limpo1989"
+  ]
+}

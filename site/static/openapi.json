@@ -224,6 +224,14 @@
         "description": "Compliance",
         "url": "https://http-arena.com/docs/test-profiles/compliance/"
       }
+    },
+    {
+      "name": "Resilience",
+      "description": "The /parse route the parser attacks of the resilience suite run against, on port 8080. Used by entries whose meta.json sets `resilience`. An entry without it reads no-endpoint on those attacks, which then drop out of its score. Verdicts are never part of the composite.",
+      "externalDocs": {
+        "description": "Resilience",
+        "url": "https://http-arena.com/docs/test-profiles/resilience/attacks/"
+      }
     }
   ],
   "paths": {
@@ -1263,6 +1271,76 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/parse": {
+      "servers": [
+        {
+          "url": "http://localhost:8080",
+          "description": "HTTP/1.1 plaintext - resilience"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Resilience"
+        ],
+        "summary": "Parse a posted body with the framework's own parsers and answer 200",
+        "description": "Used by the **resilience** suite (port 8080, HTTP/1.1) for its parser attacks. Each attack floods one crafted body on up to 32,768 connections in a 4 GiB, 2 CPU box, and records a [verdict](https://http-arena.com/docs/test-profiles/resilience/verdicts/): `survived`, `degraded`, `hung`, `crashed` or `oom-killed`:\n\n- `json-nesting-bomb`: `application/json`, 100,000 nested arrays\n- `json-bignum`: `application/json`, one number of 100,000 digits\n- `hashdos`: `application/x-www-form-urlencoded`, 100,000 keys\n- `multipart-flood`: `multipart/form-data`, 50,000 parts\n- `decompression-bomb`: `Content-Encoding: gzip`, 1 GiB of zeros once inflated\n- `decomp-codec-bypass`: the same with `Content-Encoding: deflate`\n\nThe server parses the body by its `Content-Type`: JSON into the JSON library's document model, a form into its fields, multipart into its parts, anything else (`application/octet-stream`) into bytes after request decompression. It answers `200` with any body; the body is not checked. Refusing a body (`400`, `413`, `415`) or closing the connection is a defense, not a failure.\n\nBefore each attack the suite posts the form `a=1`: a `404`, `405` or `501` reports **no-endpoint**, and the attack is not scored.\n\n**Standard:** Must parse with the framework's standard facilities (request binding, form and multipart readers, request decompression), so the attacks measure its real parser limits.",
+        "operationId": "parsePost",
+        "externalDocs": {
+          "description": "Implementation Guidelines",
+          "url": "https://http-arena.com/docs/test-profiles/resilience/attacks/#the-parse-endpoint"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonDocument"
+              },
+              "example": {
+                "sku": "KD-48213",
+                "qty": 2,
+                "price": 129.99
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "example": {
+                "a": "1"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The body parsed. Any content."
+          },
+          "400": {
+            "description": "The body does not parse (any 4xx is accepted)."
+          },
+          "413": {
+            "description": "The body is larger than the server accepts."
+          },
+          "415": {
+            "description": "The server does not decode the `Content-Type` or `Content-Encoding` of the body."
           }
         }
       }

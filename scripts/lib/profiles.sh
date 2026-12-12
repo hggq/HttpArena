@@ -133,15 +133,21 @@ declare -A PROFILES=(
     # gcannon's marks); the row also keeps the first's and the ratio of the two.
     # Reference-only.
     [uneven-con]="1|0|0-31,64-95|64000|uneven-con"
-    # JSON: POST /json over HTTP/1.1. The body is a JSON document of 2 to
-    # 24 KiB whose structure the server does not know in advance; it parses
-    # it into its dynamic JSON type and sends the same document back, so both
-    # directions of a JSON API are measured, not only serialization. The 23 bodies are premade in requests/json/
-    # (scripts/json_bodies.py), each with a structure of its own; a
-    # connection sends 25 requests, then reconnects and moves on to the next
-    # body. One warm-up round, then RUNS runs of 15 s (PROFILE_WARMUP,
-    # PROFILE_DURATION below). Scored, at weight 0 for its first week
-    # (NEW_TESTS in gen_leaderboard_data.py).
+    # JSON: POST /json?k=<k> over HTTP/1.1. The body is a JSON document of 2
+    # to 24 KiB whose structure the server does not know in advance; it parses
+    # it into its dynamic JSON type, reverses every array in it and rotates it
+    # right by k, and sends the document back, so reading, changing and
+    # writing JSON are all measured, not an echo. The corpus is 4096 requests
+    # with thousands of structures, written from a fixed seed into
+    # requests/json/ before the profile runs and checked against its
+    # fingerprint (scripts/json_bodies.py); k and every record's id are a
+    # random 9-digit number on each request, from a fixed seed (gcannon >=
+    # 0.15.0), so the work is the same every run and no answer can be kept.
+    # scripts/json_checker.py checks answers while the load runs, and a run
+    # with a wrong one does not count. A connection sends 25 requests, then
+    # reconnects and moves on to the next one. One warm-up round, then RUNS
+    # runs of 15 s (PROFILE_WARMUP, PROFILE_DURATION below). Scored, at weight
+    # 0 for its first week (NEW_TESTS in gen_leaderboard_data.py).
     [json]="1|25|0-31,64-95|4096|json"
     [json-comp]="1|0|0-31,64-95|4096,16384|json-compressed"
     [json-tls]="1|0|0-31,64-95|4096|json-tls"

@@ -7,9 +7,9 @@
       "icon": "spark"
     },
     {
-      "name": "GenHTTP",
-      "url": "https://github.com/genhttp/genhttp",
-      "gives": "Hosting: http-arena.com runs on GenHTTP",
+      "name": "GenHTTP Lambda",
+      "url": "https://genhttp.dev/",
+      "gives": "Hosting: http-arena.com runs on GenHTTP Lambda",
       "icon": "server"
     }
   ],

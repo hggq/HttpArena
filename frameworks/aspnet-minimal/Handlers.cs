@@ -4,6 +4,7 @@ using HttpArena.Types;
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 static class Handlers
 {
@@ -134,14 +135,27 @@ static class Handlers
         return TypedResults.Ok(response);
     }
 
-    // POST /json (the json profile): the body is a JSON document of any
-    // structure. Minimal API binds it to a JsonElement, System.Text.Json's
-    // document model, and the same document is written back from it. Not a
-    // JsonNode parameter: its objects would be built with the app's web
-    // defaults, whose case-insensitive keys turn an object holding both "Name"
-    // and "name" into a 500. A body that is not JSON is a 400 from the binding.
-    public static IResult JsonPost(JsonElement body) =>
-        TypedResults.Json(body, AppJsonContext.Default.JsonElement);
+    // POST /json?k=<k> (the json profile): the body is a JSON document of any
+    // structure, read into System.Text.Json's mutable document model, every
+    // array in it reordered by k (JsonArrays), and written back from it. Parsed
+    // here rather than bound as a JsonNode parameter: a bound one is built with
+    // the app's web defaults, whose case-insensitive keys turn an object holding
+    // both "Name" and "name" into a 500. A JsonElement is read-only. A body that
+    // is not JSON is a 400.
+    public static async Task<IResult> JsonPost(HttpRequest request, long k)
+    {
+        JsonNode? doc;
+        try
+        {
+            doc = await JsonNode.ParseAsync(request.Body);
+        }
+        catch (JsonException)
+        {
+            return TypedResults.BadRequest();
+        }
+        JsonArrays.Reorder(doc, k);
+        return TypedResults.Json(doc, AppJsonContext.Default.JsonNode);
+    }
 
     public static async Task<IResult> AsyncDatabase(ItemService items, double min = 10, double max = 50, int limit = 50)
     {

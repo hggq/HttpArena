@@ -4,13 +4,17 @@
   "type": "experimental",
   "mode": "standard",
   "engine": "uio",
-  "description": "uws WebSocket echo on uio: the RFC 6455 handshake and frame parser run in the connection's own I/O task on uio's edge-triggered event loops, one per CPU, so each message is parsed from the buffer its task read into and echoed from that task with no goroutine per connection; a read round's replies leave coalesced in one sendmsg, and a send the socket refuses is finished by the next write turn without pausing the read. A SO_REUSEPORT listener group puts each upgrade on the loop that runs its connection. uio defaults otherwise.",
+  "description": "uws WebSocket echo on uio v1.11.0: the RFC 6455 handshake and frame parser run in the connection's own I/O task on uio's edge-triggered event loops (default one per four Ps, up to eight), so each message is parsed from the buffer its task read into and echoed from that task with no goroutine per connection; a read round's replies leave coalesced in one write, and a send the socket refuses is finished by the next write turn without pausing the read. A SO_REUSEPORT listener group puts each upgrade on the loop that runs its connection. Bounded upgrade headers (8 KiB), frame/message size (64 KiB), and per-connection outbound queue (64 KiB).",
   "repo": "https://github.com/urpc/uio",
   "enabled": true,
+  "resilience": true,
   "tests": [
     "echo-ws",
     "echo-ws-pipeline",
     "echo-ws-limited"
+  ],
+  "spec": [
+    "ws"
   ],
   "maintainers": ["limpo1989"]
 }

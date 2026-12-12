@@ -14,7 +14,7 @@
 //! | `GET  /json/{count}?m=`         | processed dataset     | json, json-comp, json-tls, json-h2c |
 //! | `POST /echo` + body             | the body, unchanged   | in-out |
 //! | `GET  /async-db?min=&max=&limit=` | `items` rows        | async-db |
-//! | `GET  /static/{file}`           | cached asset          | static, static-tls, static-h2 |
+//! | `GET  /static/{file}`           | file read from disk   | static, static-tls, static-h2 |
 //! | `GET  /crud/items?category=&page=&limit=` | paginated list | crud |
 //! | `GET  /crud/items/{id}`         | cached item           | crud |
 //! | `POST /crud/items` + JSON       | 201 + upserted item   | crud |
@@ -42,6 +42,9 @@ use serde_json::value::RawValue;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const SERVER: &str = "mq-bridge";
 
@@ -673,8 +676,8 @@ fn tls_config() -> Option<TlsConfig> {
         return None;
     }
     // rustls needs a process-default crypto provider before any TLS endpoint.
-    if let Err(provider) = rustls::crypto::ring::default_provider().install_default() {
-        eprintln!("rustls ring provider not installed; a default is already set ({provider:?})");
+    if let Err(provider) = rustls::crypto::aws_lc_rs::default_provider().install_default() {
+        eprintln!("rustls aws-lc provider not installed; a default is already set ({provider:?})");
     }
     let mut tls = TlsConfig::new();
     tls.required = true;
@@ -692,6 +695,8 @@ fn make_http(listen: String, tls: Option<TlsConfig>) -> HttpConfig {
     // `Accept-Encoding: gzip, br`, so the measured path here is gzip.
     http.compression_enabled = Some(true);
     http.compression_threshold_bytes = Some(256);
+    // The handler reads only `accept-encoding`; the other headers would be copied for nothing.
+    http.forward_headers = Some(vec!["accept-encoding".to_string()]);
     if let Some(tls) = tls {
         http.tls = tls;
     }

@@ -1,0 +1,5 @@
+{
+  "framework": "mq-bridge",
+  "tls": "pass",
+  "check": "none"
+}

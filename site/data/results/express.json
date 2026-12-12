@@ -66,6 +66,26 @@
       "status_4xx": 0,
       "status_5xx": 0
     },
+    "json-4096": {
+      "framework": "express",
+      "language": "JS",
+      "rps": 67807,
+      "avg_latency": "60.24ms",
+      "p99_latency": "979.40ms",
+      "max_latency": "",
+      "cpu": "6153.3%",
+      "memory": "10.4GiB",
+      "connections": 4096,
+      "threads": 64,
+      "duration": "15s",
+      "pipeline": 1,
+      "bandwidth": "849.39MB/s",
+      "reconnects": 40683,
+      "status_2xx": 1017115,
+      "status_3xx": 0,
+      "status_4xx": 0,
+      "status_5xx": 0
+    },
     "json-comp-16384": {
       "framework": "express",
       "language": "JS",

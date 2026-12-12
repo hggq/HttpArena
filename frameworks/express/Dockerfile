@@ -12,7 +12,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
-COPY app.js .
+COPY app.js json-arrays.js ./
 COPY views/ views/
 ENV NODE_ENV=production
 EXPOSE 8080

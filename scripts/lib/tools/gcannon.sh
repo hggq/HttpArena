@@ -77,6 +77,12 @@ UNEVEN_CONNECT_LIMIT="${UNEVEN_CONNECT_LIMIT:-64}"
 UNEVEN_WARMUP_MAX="${UNEVEN_WARMUP_MAX:-60}"
 UNEVEN_SKEW_SETTLE="${UNEVEN_SKEW_SETTLE:-10}"
 
+# json: the seed gcannon fills the placeholders from, so every run sends the
+# same values; and how many answers scripts/json_checker.py must have checked,
+# all of them right, for a run to count.
+JSON_SEED="${JSON_SEED:-2026}"
+JSON_CHECK_MIN="${JSON_CHECK_MIN:-20}"
+
 # ── Build arguments ─────────────────────────────────────────────────────────
 
 # Usage: gcannon_build_args <endpoint> <conns> <pipeline> <duration> [req_per_conn]
@@ -140,15 +146,16 @@ gcannon_build_args() {
                   -c "$conns" -t "$THREADS" -d "$duration" -p "$pipeline")
             ;;
         json)
-            # POST /json with every premade body in requests/json/
-            # (scripts/json_bodies.py writes them). gcannon moves a connection
-            # to the next body each time it reconnects, so with -r (the
-            # profile's 25) every connection walks all of them. Each run is
-            # PROFILE_DURATION long.
-            local bodies
-            bodies=$(printf '%s,' "$REQUESTS_DIR"/json/*.raw)
+            # POST /json?k=<k> with the corpus's 4096 requests in requests/json/
+            # (scripts/json_bodies.py writes them before the run: gcannon_run).
+            # gcannon moves a connection to the next request each time it
+            # reconnects, so with -r (the profile's 25) the connections walk
+            # the whole corpus between them. Every request's k and every
+            # record's id are placeholders, a random 9-digit number each time
+            # (gcannon >= 0.15.0), from a fixed seed: the same values, the
+            # same work, every run. Each run is PROFILE_DURATION long.
             args=("http://localhost:$PORT"
-                  --raw "${bodies%,}"
+                  --raw-dir "$REQUESTS_DIR/json" --seed "$JSON_SEED"
                   -c "$conns" -t "$THREADS" -d "$duration" -p "$pipeline" -r "$req_per_conn")
             ;;
         json-compressed)
@@ -240,6 +247,19 @@ gcannon_run() {
         return 0
     fi
     local -a args=("$@")
+    # json: the corpus has to be there, and the one the profile measures
+    # (scripts/json_bodies.py checks its fingerprint), and gcannon runs under
+    # scripts/json_checker.py, which checks answers while the load runs. The
+    # checker sits on gcannon's CPUs, away from the server's.
+    local -a check=()
+    if [[ -n "${REQUESTS_DIR:-}" && " ${args[*]} " == *" --raw-dir $REQUESTS_DIR/json "* ]]; then
+        if ! taskset -c "$GCANNON_CPUS" python3 "$SCRIPT_DIR/json_bodies.py" --ensure "$REQUESTS_DIR/json" >&2; then
+            echo "JSONCHECK {\"checked\": 0, \"wrong\": 0, \"errors\": 0, \"first_error\": \"the json corpus could not be written\"}"
+            return 0
+        fi
+        check=(taskset -c "$GCANNON_CPUS" python3 "$SCRIPT_DIR/json_checker.py"
+               --corpus "$REQUESTS_DIR/json" --port "$PORT" --)
+    fi
     # --skew (uneven-con) measures two windows with a wait between them, and
     # scripts/window_cpu.py reads the server's CPU over each at gcannon's marks
     local limit=45
@@ -251,10 +271,10 @@ gcannon_run() {
         [ -n "$cpu_stat" ] && wrap=(python3 "$SCRIPT_DIR/window_cpu.py" --cpu-stat "$cpu_stat" --)
     fi
     if [ "$GCANNON_MODE" = "native" ]; then
-        timeout "$limit" "${wrap[@]}" taskset -c "$GCANNON_CPUS" \
+        timeout "$limit" "${wrap[@]}" "${check[@]}" taskset -c "$GCANNON_CPUS" \
             env LD_LIBRARY_PATH=/usr/lib "$GCANNON" "${args[@]}" 2>&1 || true
     else
-        timeout "$limit" "${wrap[@]}" docker run --rm --init --network host \
+        timeout "$limit" "${wrap[@]}" "${check[@]}" docker run --rm --init --network host \
             --cpuset-cpus="$GCANNON_CPUS" \
             --security-opt seccomp=unconfined \
             --ulimit memlock=-1:-1 --ulimit nofile=1048576:1048576 \
@@ -414,8 +434,37 @@ PY
 
 # Usage: gcannon_parse <endpoint> <output>
 # Echoes KEY=VALUE lines. Caller reads into an assoc array.
+# json: the verdict of scripts/json_checker.py, the last line of the output. A
+# run counts only if the checker read at least JSON_CHECK_MIN answers while
+# the load ran and every one was right.
+_gcannon_json_check() {
+    python3 - "$1" "$JSON_CHECK_MIN" <<'PY'
+import json, sys
+raw, least = sys.argv[1], int(sys.argv[2])
+line = next((l for l in reversed(raw.splitlines()) if l.startswith("JSONCHECK ")), None)
+if line is None:
+    sys.stderr.write("[json] no verdict from scripts/json_checker.py in the output\n")
+    sys.exit(1)
+v = json.loads(line[len("JSONCHECK "):])
+if v.get("wrong"):
+    sys.stderr.write("[json] %d of %d answers checked during the run were wrong, first: %s\n"
+                     % (v["wrong"], v["checked"], v.get("first_wrong")))
+    sys.exit(1)
+if v.get("checked", 0) < least:
+    hint = " (json needs gcannon >= 0.15.0: --raw-dir, --seed)" if "Usage: gcannon" in raw else ""
+    sys.stderr.write("[json] only %d answers checked during the run, fewer than %d: %s%s\n"
+                     % (v.get("checked", 0), least, v.get("first_error"), hint))
+    sys.exit(1)
+sys.stderr.write("[json] %d answers checked during the run, every one right\n" % v["checked"])
+PY
+}
+
 gcannon_parse() {
     local endpoint="$1" output="$2"
+
+    if [ "$endpoint" = "json" ]; then
+        _gcannon_json_check "$output" || return 1
+    fi
 
     case "$endpoint" in
         connections-5m|connections-1m-tls|connections-1m)

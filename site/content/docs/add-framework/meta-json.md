@@ -55,7 +55,7 @@ Create a `meta.json` file in your framework directory:
 | `connections-1m` | HTTP/1.1 | `/baseline11` (CON-1M: connections held on a ramp from 1,024 to 1M, one request per connection every 4 s, scored on how many it holds with p99 within 1 s; needs a listener on `0.0.0.0` or `[::]` and an idle timeout of 5 s or more) |
 | `connections-1m-tls` | HTTP/1.1 + TLS | `/baseline11` on port 8081 over TLS 1.3 (CON-1M-TLS: the same ramp over TLS 1.3; same requirements) |
 | `connections-5m` | HTTP/1.1 | `/baseline11` (CON-5M: 5M held connections at 1.25M req/s; same requirements, and runs only if the entry is on `scripts/connections-5m-allowlist.json`) |
-| `json` | HTTP/1.1 | `POST /json` (parse a JSON document of any structure and send it back; bodies up to 1 MiB) |
+| `json` | HTTP/1.1 | `POST /json?k=<k>` (parse a JSON document of any structure, reorder its arrays by `k` and send it back; bodies up to 1 MiB) |
 | `json-comp` | HTTP/1.1 | `/json/{count}?m=N` (must honor `Accept-Encoding: gzip, br`) |
 | `json-tls` | HTTP/1.1 + TLS | `/json/{count}?m=N` (port 8081, ALPN `http/1.1`) |
 | `8gbit` | HTTP/1.1 + TLS | `POST /echo` on port 8081 (10 KB echoed verbatim) |

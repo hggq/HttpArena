@@ -6,6 +6,7 @@ namespace HttpArena.Types;
 [JsonSerializable(typeof(ItemsResponse<ProcessedItem>))]
 [JsonSerializable(typeof(ItemsResponse<Item>))]
 [JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 [JsonSerializable(typeof(Item))]
 [JsonSerializable(typeof(List<Item>))]
 [JsonSerializable(typeof(ProcessedItem))]

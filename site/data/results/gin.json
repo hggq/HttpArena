@@ -66,6 +66,26 @@
       "status_4xx": 0,
       "status_5xx": 0
     },
+    "json-4096": {
+      "framework": "gin",
+      "language": "Go",
+      "rps": 28647,
+      "avg_latency": "139.66ms",
+      "p99_latency": "1.38s",
+      "max_latency": "",
+      "cpu": "3710.2%",
+      "memory": "688MiB",
+      "connections": 4096,
+      "threads": 64,
+      "duration": "15s",
+      "pipeline": 1,
+      "bandwidth": "334.43MB/s",
+      "reconnects": 15724,
+      "status_2xx": 429708,
+      "status_3xx": 0,
+      "status_4xx": 0,
+      "status_5xx": 0
+    },
     "json-comp-16384": {
       "framework": "gin",
       "language": "Go",

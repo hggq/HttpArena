@@ -1,8 +1,8 @@
 FROM ubuntu:24.04 AS build
 
-ARG VALK_VERSION=0.10.8
-ARG VALK_SHA256_X64=5d7b321bcc2c5a29e2f85568b4e0c0b3edf8e2ae9185dfc02014820ea381927c
-ARG VALK_SHA256_ARM64=02cf4ac1b42d441f47fce62992f44f52d4fd91defdc75a0fd581c520e064ca39
+ARG VALK_VERSION=0.10.14
+ARG VALK_SHA256_X64=9336dd0633b399e349792b6b230fc2292239f037a5f3d0d946c4af9aef53ddf8
+ARG VALK_SHA256_ARM64=ba4d5e0d258661d88af0345b993f35ada0ed468fc9cd0c2c4abde069b2dd9ff6
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl gcc libc6-dev \
@@ -28,7 +28,7 @@ COPY valk.json ./
 COPY src ./src
 RUN set -eux; \
     for spec in \
-        "valk-grpc 0.1.4" \
+        "valk-grpc 0.1.6" \
         "valk-postgres 0.10.2" \
         "valk-protobuf 0.2.1" \
         "valk-sql 0.5.0"; do \

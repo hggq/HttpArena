@@ -147,7 +147,7 @@ pipeline | req_per_conn | cpu_limit | connections | endpoint
 | `connections-5m` | 1 | ∞ | `0-31,64-95` | 5000000 | gcannon `--rate` (≥ 0.8.2) | `/baseline11` paced at 1.25M req/s over 5M held connections on 127.0.0.1-.160, 20s window |
 | `connections-1m-tls` | 1 | ∞ | `0-31,64-95` | 1000000 | gcannon step ramp (≥ 0.12.0) | `/baseline11` over TLS 1.3 on `H1TLS_PORT`: from 1,024 connections, 100K more a step, to 1M on 127.0.0.1-.32, one request per connection every 4s; stops at the first step it cannot hold or whose p99 goes over 1 s |
 | `connections-1m` | 1 | ∞ | `0-31,64-95` | 1000000 | gcannon step ramp (≥ 0.12.0) | `/baseline11`: from 1,024 connections, 100K more a step, to 1M on 127.0.0.1-.32, one request per connection every 4s; stops at the first step it cannot hold or whose p99 goes over 1 s |
-| `json` | 1 | 25 | `0-31,64-95` | 4096 | gcannon | `POST /json`, the 23 bodies in `requests/json/` (2-24 KiB, each with a structure of its own); one 15s warm-up round, then 15s runs |
+| `json` | 1 | 25 | `0-31,64-95` | 4096 | gcannon (≥ 0.15.0) | `POST /json?k=<k>`, the 4,096 requests written into `requests/json/` (2-24 KiB, thousands of structures; `k` and every record's id random on each request, from a fixed seed), answers checked while the load runs; one 15s warm-up round, then 15s runs |
 | `json-comp` | 1 | ∞ | `0-31,64-95` | 4096, 16384 | gcannon | `/json/{count}` + `Accept-Encoding: gzip, br` |
 | `json-tls` | 1 | ∞ | `0-31,64-95` | 4096 | wrk | `/json/{count}` over TLS on `H1TLS_PORT` |
 | `8gbit` | 1 | ∞ | `0-31,64-95` | 512 | zrk | `POST /echo` on TLS `:8081` - 10 KB echoed, paced at 50k req/s |

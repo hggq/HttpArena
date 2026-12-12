@@ -44,3 +44,8 @@ __pycache__/
 # clojure tools-deps classpath cache
 .cpcache/
 site/leaderboard/rounds/
+
+# The json profile's corpus: written before the profile runs by
+# scripts/json_bodies.py --ensure requests/json (4096 requests, ~56 MB), checked
+# against its fingerprint, never committed.
+/requests/json/

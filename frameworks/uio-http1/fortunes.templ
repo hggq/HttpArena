@@ -1,0 +1,18 @@
+package main
+
+import "strconv"
+
+templ fortunesPage(rows []Fortune) {
+	<!DOCTYPE html>
+	<html>
+		<head><title>Fortunes</title></head>
+		<body>
+			<table>
+				<tr><th>id</th><th>message</th></tr>
+				for _, f := range rows {
+					<tr><td>{ strconv.Itoa(f.ID) }</td><td>{ f.Message }</td></tr>
+				}
+			</table>
+		</body>
+	</html>
+}

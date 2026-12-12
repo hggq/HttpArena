@@ -117,19 +117,28 @@ func jsonItems(c *gin.Context) {
 	c.JSON(http.StatusOK, ProcessResponse{Items: items, Count: count})
 }
 
-// jsonPost is POST /json (the json profile): the body is a JSON document of
-// any structure, bound with encoding/json into its own dynamic types
-// (map[string]any, []any, float64, string, bool, nil) and written back.
-// Every number is a float64 here: the profile keeps integers within 2^53,
-// where a float64 is exact, and never sends a whole number with a fraction,
-// so each one is written back as the kind it came as.
+// jsonPost is POST /json?k=<k> (the json profile): the body is a JSON
+// document of any structure, read with encoding/json into its own dynamic
+// types (map[string]any, []any, float64, string, bool, nil), every array in
+// it reordered by k (json_arrays.go), and written back. Every number is a
+// float64 here: the profile keeps integers within 2^53, where a float64 is
+// exact, and never sends a whole number with a fraction, so each one is
+// written back as the kind it came as. json.Unmarshal rather than
+// ShouldBindJSON: the binding's json.Decoder stops after the first value and
+// takes `[1]x` or `{}}` as JSON; Unmarshal refuses anything after it.
 func jsonPost(c *gin.Context) {
+	k, err := strconv.ParseInt(c.Query("k"), 10, 64)
+	if err != nil || k < 0 {
+		c.String(http.StatusBadRequest, "k is a whole number from 0")
+		return
+	}
+	body, err := io.ReadAll(c.Request.Body)
 	var doc any
-	if err := c.ShouldBindJSON(&doc); err != nil {
+	if err != nil || json.Unmarshal(body, &doc) != nil {
 		c.String(http.StatusBadRequest, "the body is not a JSON document")
 		return
 	}
-	c.JSON(http.StatusOK, doc)
+	c.JSON(http.StatusOK, reorderArrays(doc, k))
 }
 
 func echoBody(c *gin.Context) {

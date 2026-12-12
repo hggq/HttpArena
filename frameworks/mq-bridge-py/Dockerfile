@@ -6,15 +6,15 @@
 # without compiling from source. Pin MQB_VERSION to a released version.
 FROM python:3.12-slim
 
-ARG MQB_VERSION=0.4.17
+ARG MQB_VERSION=2.0.0
 
 RUN groupadd --system appuser \
     && useradd --system --gid appuser --create-home --home-dir /home/appuser --shell /usr/sbin/nologin appuser \
     && mkdir -p /app \
     && chown -R appuser:appuser /app
-# psycopg[binary] powers the DB-backed profiles (/async-db, /fortunes); absent
-# DATABASE_URL they are unused. Jinja2 renders /fortunes — the fortunes profile
-# requires a real template engine, not string concatenation in the handler.
+# psycopg[binary] powers /fortunes; absent DATABASE_URL it is unused. Jinja2 renders
+# the page — the fortunes profile requires a real template engine, not string
+# concatenation in the handler.
 RUN pip install --no-cache-dir "mq-bridge==${MQB_VERSION}" "psycopg[binary]>=3.1" "psycopg_pool>=3.2" "jinja2>=3.1"
 WORKDIR /app
 COPY --chown=appuser:appuser server.py /app/server.py

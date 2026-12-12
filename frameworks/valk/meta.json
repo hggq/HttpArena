@@ -27,6 +27,7 @@
     "pipelined",
     "limited-conn",
     "async",
+    "uneven-con",
     "connections-1m",
     "connections-1m-tls",
     "latency-1m",

@@ -18,12 +18,7 @@ type echoHandler struct{}
 func (echoHandler) OnOpen(*uws.Conn) {}
 
 func (echoHandler) OnMessage(conn *uws.Conn, message uws.Message) {
-	switch message.Type {
-	case uws.TextMessage:
-		_ = conn.SendText(message.Text())
-	case uws.BinaryMessage:
-		_ = conn.SendBinary(message.Bytes())
-	}
+	_ = conn.Send(message.Type(), message.Bytes())
 }
 
 func (echoHandler) OnClose(*uws.Conn, uws.CloseEvent) {}
@@ -37,7 +32,11 @@ func main() {
 		// hash: upgrades arrive on the same socket their connection's loop
 		// accepts from, which short-lived connections — every upgrade here is
 		// one — feel as one less cross-loop handoff.
-		ReusePort: true,
+		ReusePort:           true,
+		MaxHeaderBytes:      8 << 10,
+		MaxFramePayload:     64 << 10,
+		MaxMessageSize:      64 << 10,
+		MaxOutboundBuffered: 64 << 10,
 	})
 
 	stop := make(chan os.Signal, 1)
