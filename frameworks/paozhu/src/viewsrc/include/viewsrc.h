@@ -18,7 +18,7 @@ namespace view {
 
 namespace  techempower{ 
 
-	void fortunes(std::string &out, std::vector<http::fortune_row> &rows);
+	void fortunes(std::string &out, std::vector<http::fortune_view> &rows);
 }
 
 

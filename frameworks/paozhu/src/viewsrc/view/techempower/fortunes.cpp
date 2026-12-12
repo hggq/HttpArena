@@ -24,7 +24,7 @@ namespace http {
 
 namespace view {
 	namespace techempower{
-		void fortunes(std::string &out, std::vector<http::fortune_row> &rows)
+		void fortunes(std::string &out, std::vector<http::fortune_view> &rows)
 		{
    out.reserve(out.size() + rows.size() * 140 + 256); 
 		out += "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>\n<body><table><tr><th>id</th><th>message</th></tr>\n";

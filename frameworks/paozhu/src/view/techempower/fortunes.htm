@@ -1,4 +1,4 @@
-std::string &out, std::vector<http::fortune_row> &rows
+std::string &out, std::vector<http::fortune_view> &rows
 <%c #include "types/arena_json.h" %>
 <%c out.reserve(out.size() + rows.size() * 140 + 256); %>
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Fortunes</title></head>
