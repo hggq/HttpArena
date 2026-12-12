@@ -3,13 +3,20 @@
 # The probe sends its requests to "/" and reads request headers back from
 # "/echo". HttpArena entries serve neither, so every request line is moved onto
 # the /spec contract (site/content/docs/test-profiles/compliance/): "/" becomes
-# /spec and the header echo becomes /spec/headers. The request bodies, framing
-# and everything the verdicts look at stay exactly as upstream wrote them.
+# /spec and the header echo becomes /spec/headers, whether the target is in
+# origin-form, in absolute-form (http://host/) or follows a tab. The request
+# bodies, framing and everything the verdicts look at stay exactly as upstream
+# wrote them.
+#
+# One test aims a traversal at /echo through an overlong "%C0%AF": the marker
+# it sends comes back only from a header echo, so a server that resolves the
+# traversal is caught only if the traversal lands on one. It is aimed at
+# /spec/headers instead.
 #
 # Built from one pinned commit (PROBE_COMMIT, set by scripts/spec.sh), so the
 # rewrite always edits the code it was checked against, and the build fails if
-# any request line on "/" survives it -- a new test upstream that the rewrite
-# does not cover cannot quietly probe a route no entry has.
+# any request line on "/" or on the echo survives it -- a new test upstream that
+# the rewrite does not cover cannot quietly probe a route no entry has.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 ARG PROBE_REPO=https://github.com/MDA2AV/Http11Probe.git
@@ -29,10 +36,13 @@ RUN sed -i -E \
         -e 's#get / HTTP#get /spec HTTP#g' \
         -e 's#FOOBAR / HTTP#FOOBAR /spec HTTP#g' \
         -e 's#\{longMethod\} / HTTP#{longMethod} /spec HTTP#g' \
+        -e 's#(GET|POST|HEAD|OPTIONS|PUT|DELETE|PATCH|TRACE)\\t/ HTTP#\1\\t/spec HTTP#g' \
+        -e 's#(http://[^ /"]+)/ HTTP#\1/spec HTTP#g' \
         -e 's#/echo HTTP#/spec/headers HTTP#g' \
+        -e 's#\.\.%C0%AFecho HTTP#..%C0%AFspec/headers HTTP#g' \
         *.cs \
-    && if grep -nE '[A-Za-z}]  ?/ HTTP/' *.cs; then \
-           echo "request lines above still target / - extend the rewrite"; exit 1; \
+    && if grep -nE '([^/]/|echo) HTTP/' *.cs; then \
+           echo "request lines above still target / or the echo - extend the rewrite"; exit 1; \
        fi
 
 WORKDIR /src

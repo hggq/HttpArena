@@ -511,9 +511,67 @@ jobs:
                       if m3 and rows:
                           rows[-1].update(cpureq=m3.group(1), p99=m3.group(2),
                                           p999=m3.group(3), ratio=m3.group(4))
+                      # uneven-cost is about how much of the /spin rate an entry
+                      # held once /spin moved onto two of its CPUs. /spin is 1.6%
+                      # of the offered rate, so rps stays near it either way.
+                      if line.startswith("=== Uneven-cost: ") and rows:
+                          u = {}
+                          for key, pat in (("spin_even", r"/spin even (\S+) of its rate \(p99 (\S+)\)"),
+                                           ("spin", r"skewed (\S+) \(p99 (\S+)\) \| GET"),
+                                           ("get", r"GET skewed (\S+) \(p99 (\S+)\)")):
+                              m4 = re.search(pat, line)
+                              if m4:
+                                  u[key], u[key + "_p99"] = m4.group(1), m4.group(2)
+                          m4 = re.search(r"readings agree (\S+)", line)
+                          u["agree"] = m4.group(1) if m4 else ""
+                          rows[-1]["uneven"] = u
               return rows
 
+          def micros(v):
+              # The generator prints latencies in microseconds, "93.0us". Its
+              # histogram stops at 5 s, so a p99 of 5 s means 5 s or more.
+              try:
+                  x = float(v[:-2] if v.endswith("us") else v)
+              except ValueError:
+                  return v or "—"
+              if x >= 5000000:
+                  return "≥5 s"
+              if x >= 1000000:
+                  return "{:.2f} s".format(x / 1e6)
+              if x >= 1000:
+                  return "{:.1f} ms".format(x / 1e3)
+              return "{:.0f} µs".format(x)
+
+          def share(v, low=None):
+              # Two decimals, bold under low.
+              try:
+                  x = float(v)
+              except ValueError:
+                  return v or "—"
+              return ("**{:.2f}**" if low is not None and x < low else "{:.2f}").format(x)
+
+          def uneven_table(rows, deltas):
+              out = ["| Test | Conn | /spin held | /spin p99 | GET p99 | Same CPU | RPS | CPU | Mem | Δ RPS | Δ Mem |",
+                     "|------|------|------------|-----------|---------|----------|-----|-----|-----|-------|-------|"]
+              for r in rows:
+                  u = r["uneven"]
+                  d = deltas.get(r["prof"] + "/" + r["conns"], {})
+                  out.append("| {} | {} | {} → {} | {} → {} | {} | {} | {:,} | {}% | {} | {} | {} |".format(
+                      r["prof"], r["conns"],
+                      share(u.get("spin_even", ""), 0.98), share(u.get("spin", ""), 0.98),
+                      micros(u.get("spin_even_p99", "")), micros(u.get("spin_p99", "")),
+                      micros(u.get("get_p99", "")), share(u.get("agree", "")),
+                      r["rps"], r["cpu"], r["mem"], d.get("rps", ""), d.get("mem", "")))
+              return "\n".join(out)
+
           def table(rows, deltas):
+              # uneven-cost rows have columns of their own, so a table of their own.
+              plain = [r for r in rows if "uneven" not in r]
+              uneven = [r for r in rows if "uneven" in r]
+              return "\n\n".join(([rate_table(plain, deltas)] if plain else []) +
+                                 ([uneven_table(uneven, deltas)] if uneven else []))
+
+          def rate_table(rows, deltas):
               paced = any("cpureq" in r for r in rows)
               if paced:
                   out = ["| Test | Conn | RPS | Rate | CPU/req | p99 | p99.9 | CPU | Mem | Δ RPS | Δ Mem |",
@@ -570,6 +628,20 @@ jobs:
           def details(summary, text):
               return "<details><summary>" + summary + "</summary>\n\n```\n" + text + "\n```\n</details>"
 
+          # What the uneven-cost columns mean, said once above the tables.
+          UNEVEN_NOTE = ("_uneven-cost, before → after the 1,024 `/spin` connections moved onto two of the server’s CPUs. "
+                         "**/spin held**: the share of `/spin` requests answered, 1.00 when the server kept up. "
+                         "**Same CPU**: how consistently each connection was served on one CPU. Near 1, the move really "
+                         "put the work on two CPUs; low, the runtime spreads work by itself._\n\n")
+
+          def note():
+              if spec_only:
+                  return ""
+              for fw in fws:
+                  if any("uneven" in r for r in parse_rows(logs_dir + "/" + fw + ".log", fw)):
+                      return UNEVEN_NOTE
+              return ""
+
           def build(limit, tails):
               if len(fws) == 1:
                   fw = fws[0]
@@ -583,7 +655,7 @@ jobs:
                       head = "**Run failed; valid partial results follow.**\n\n" + head
                   if tails:
                       head += "\n\n" + details("Full log", tail(logs_dir + "/" + fw + log_suffix, 200))
-                  return head
+                  return note() + head
               parts = []
               for fw in fws:
                   mark = "❌" if fw in failed else "✅"
@@ -597,7 +669,7 @@ jobs:
                   if tails and fw in failed:
                       head += "\n\n" + details("Log tail", tail(logs_dir + "/" + fw + log_suffix, 60))
                   parts.append(head)
-              return "\n\n".join(parts)
+              return note() + "\n\n".join(parts)
 
           # GitHub comments cap at 65536 chars. A long comment loses its log tails
           # first, then lists fewer failures per suite, then none: every entry keeps

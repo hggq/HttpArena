@@ -42,10 +42,10 @@ Each suite runs against a fresh container, with the tools pinned in `scripts/spe
   "framework": "aspnet-minimal",
   "dir": "aspnet-minimal",
   "suites": {
-    "h1": {"tool": "http11probe", "version": "d50d818", "passed": 144, "total": 159, "warnings": 19,
-           "failed": [{"id": "RFC9112-6.1-CL-PLUS-SIGN", "test": "Content-Length with plus sign must be rejected",
-                       "rfc": "RFC 9112 §6.1", "level": "Must", "expected": "400 or close",
-                       "got": "200, connection left open"}, "..."]},
+    "h1": {"tool": "http11probe", "version": "d91311d", "passed": 169, "total": 170, "warnings": 31,
+           "failed": [{"id": "MAL-CHUNK-SIZE-OVERFLOW", "test": "Chunk size with integer overflow must be rejected",
+                       "level": "Must", "expected": "400 or close or waiting",
+                       "got": "500, connection closed"}]},
     "h2": {"tool": "h2spec", "version": "2.6.0", "passed": 146, "total": 146, "failed": [],
            "listeners": {"tls": {"passed": 146, "total": 146, "failed": []}, "h2c": {"passed": 146, "total": 146, "failed": []}}},
     "h3": {"tool": "h3spec", "version": "v0.1.15", "passed": 43, "total": 85, "failed": [{"id": "...", "got": "..."}]}
