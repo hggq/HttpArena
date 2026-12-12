@@ -79,6 +79,16 @@ struct fortune_row
     std::string message;
 };
 
+// 零拷贝行视图：用于 sort / 渲染，message 是 string_view 指向 fortune_row::message。
+// sort 时比较/swap 都是指针级，不深拷贝 std::string。
+// Zero-copy row view for sort/render: message is a string_view pointing into
+// fortune_row::message. Sort compares and swaps at pointer level, no deep copy.
+struct fortune_view
+{
+    long long id = 0;
+    std::string_view message;
+};
+
 }  // namespace http
 
 #endif
