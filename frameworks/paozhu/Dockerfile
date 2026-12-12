@@ -78,6 +78,14 @@ COPY src/controller/ /paozhu/controller/
 # http::view::iewsrc::view::fortunes while regviewmethod.hpp registers
 # http::view::fortunes (and viewsrc.h declares it inside an anonymous namespace).
 COPY src/view/ /paozhu/view/
+# Pre-generated viewsrc artifacts — paozhu_cli view is intentionally skipped
+# during CI build because src/view/ carries legacy .html templates that would
+# regenerate view_param-style signatures incompatible with db.cpp's new
+# void(std::string&, std::vector<fortune_row>&) call sites.
+# 预生成的 viewsrc 产物——跳过 paozhu_cli view 自动生成，
+# 因为 src/view/ 里的旧 .html 模板会生成 view_param 风格签名，
+# 与 db.cpp 里新的 void(std::string&, std::vector<fortune_row>&) 调用不匹配。
+COPY src/viewsrc/ /paozhu/viewsrc/
 # The /json and /async-db bodies are paozhu JSON reflection types; the build
 # below runs paozhu_cli json to generate their json_encode / json_decode.
 COPY src/libs/types/arena_json.h /paozhu/libs/types/arena_json.h
@@ -119,9 +127,9 @@ RUN cmake -B build -S . \
     cmake --build build --target paozhu_cli -j"$(nproc)" && \
     ./bin/paozhu_cli json && \
     test -f libs/types/arena_json_jsonreflect.cpp && \
-    ./bin/paozhu_cli view && \
-    test -f viewsrc/view/techempower/fortunes.cpp && \
-    grep -q 'techempower/fortunes' viewsrc/include/regviewmethod.hpp && \
+    # paozhu_cli view skipped — pre-generated src/viewsrc/ is copied in above.
+    # src/view/ carries legacy .html templates that would regenerate
+    # view_param-style signatures incompatible with the new db.cpp calls.
     cmake --build build -j"$(nproc)"
 
 FROM ${RUNTIME_BASE}
