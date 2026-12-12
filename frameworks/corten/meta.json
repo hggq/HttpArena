@@ -1,0 +1,33 @@
+{
+  "display_name": "corten",
+  "language": "Rust",
+  "type": "experimental",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": true,
+    "request": true,
+    "response": true
+  },
+  "engine": "corten",
+  "description": "Corten is a server-rendered web framework running on Corten's own HTTP/1.1 connection. Uses typed routes for paths and query parameters, Json for JSON, and Corten's own per-request compression, with every App default (security headers, host and origin checks, deadlines) left on. Built with fat LTO, one codegen unit and Corten's opt-in profile-guided optimization. Training uses HttpArena's own request values (baseline POST body 20; 10 ms delays; JSON counts and multipliers; gzip, br; and 10 KiB TLS echoes), with varied baseline query values and generated data and echo bytes. Runs with jemalloc as in the starter image.",
+  "repo": "https://github.com/corten-run/corten",
+  "website": "https://corten.run",
+  "enabled": true,
+  "resilience": true,
+  "spec": ["h1"],
+  "tests": [
+    "baseline",
+    "pipelined",
+    "limited-conn",
+    "async",
+    "latency-1m",
+    "latency-10k",
+    "connections-1m",
+    "connections-1m-tls",
+    "json-comp",
+    "json-tls",
+    "8gbit"
+  ],
+  "maintainers": ["todd-skelton"]
+}

@@ -6,6 +6,10 @@
   without its slash is sent on to it (`docs` answers 301 to `docs/`), and a path that is nothing
   answers 404 with the site's `404.html`. Every page answers exactly what `assemble_site.sh` laid
   out at the commit `api/site` names, with `Access-Control-Allow-Origin: *`.
+- Visitors always get the newest results: every answer but a font is `Cache-Control: no-cache`, and
+  asked for again with its ETag it is 304. Fonts are `max-age=31536000`. A client that takes `br`
+  gets the `{path}.br` copy `assemble_site.sh` laid beside the file (data.js about 140 KB), which
+  decompresses to exactly the file; the others get the file, compressed by the server.
 - Publishing the same site twice sends nothing the second time; content no longer named by the
   site or the one before it is deleted.
 - `api/frameworks`, `api/results/{slug}` and `api/host` answer exactly what the repository's

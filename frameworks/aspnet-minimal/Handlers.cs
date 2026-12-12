@@ -134,6 +134,15 @@ static class Handlers
         return TypedResults.Ok(response);
     }
 
+    // POST /json (the json profile): the body is a JSON document of any
+    // structure. Minimal API binds it to a JsonElement, System.Text.Json's
+    // document model, and the same document is written back from it. Not a
+    // JsonNode parameter: its objects would be built with the app's web
+    // defaults, whose case-insensitive keys turn an object holding both "Name"
+    // and "name" into a 500. A body that is not JSON is a 400 from the binding.
+    public static IResult JsonPost(JsonElement body) =>
+        TypedResults.Json(body, AppJsonContext.Default.JsonElement);
+
     public static async Task<IResult> AsyncDatabase(ItemService items, double min = 10, double max = 50, int limit = 50)
     {
         if (!items.IsAvailable)

@@ -1,7 +1,6 @@
 module main
 
 import viltrum
-import x.json2
 
 // Postgres for GET /async-db and GET /fortunes through viltrum's own client
 // (App.postgres, Ctx.db_query): each worker keeps a few connections and pipelines the
@@ -24,7 +23,7 @@ struct DbItem {
 	price    int
 	quantity int
 	active   bool
-	tags     []string
+	tags     string @[raw] // the jsonb column's text, written as it is
 	rating   Rating
 }
 
@@ -59,16 +58,17 @@ fn new_db(mut app viltrum.App, url string, conns int) Db {
 }
 
 // items_done answers async-db from the rows; a failed query answers the empty page.
-fn items_done(mut c viltrum.Ctx, _ u64) {
+// arg is the worker's own page (db_pages), reused as fortunes_done reuses its rows: a
+// page allocates nothing once its items have grown. Behind a pointer: no GC lock
+// around c.json.
+fn items_done(mut c viltrum.Ctx, arg u64) {
 	mut r := c.queried()
 	if r.err != .none {
 		c.json(200, DbPage{})
 		return
 	}
-	// behind a pointer, like fortunes_done's rows: no GC lock around c.json
-	mut page := &DbPage{
-		items: []DbItem{cap: int(r.affected)}
-	}
+	mut page := unsafe { &DbPage(voidptr(arg)) }
+	page.items.clear()
 	for r.next() {
 		page.items << DbItem{
 			id:       r.col_int(0)
@@ -77,7 +77,7 @@ fn items_done(mut c viltrum.Ctx, _ u64) {
 			price:    r.col_int(3)
 			quantity: r.col_int(4)
 			active:   r.col_bool(5)
-			tags:     json2.decode[[]string](r.col_text(6)) or { [] }
+			tags:     r.col_text(6)
 			rating:   Rating{
 				score: r.col_int(7)
 				count: r.col_int(8)

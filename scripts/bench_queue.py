@@ -141,6 +141,13 @@ def series(tree: Path) -> dict[str, int]:
     return found
 
 
+def warmups(tree: Path) -> dict[str, int]:
+    """Warm-up rounds per test (PROFILE_WARMUP in scripts/lib/profiles.sh); each ends in a run cool-down."""
+    m = re.search(r"^declare -A PROFILE_WARMUP=\((.*?)^\)", read_text(tree / "scripts" / "lib" / "profiles.sh", tree),
+                  re.S | re.M)
+    return {k: int(v) for k, v in re.findall(r"\[([A-Za-z0-9._-]+)\]=(\d+)", m.group(1))} if m else {}
+
+
 def pacing(tree: Path) -> tuple[int, int, int] | None:
     """benchmark.sh's cool-downs as the commit has them: (before a test, between runs, runs), or None."""
     text = read_text(tree / "scripts" / "lib" / "common.sh", tree)
@@ -159,12 +166,13 @@ def resolve(spec: dict, pr_tree: Path, main_meta) -> list[dict]:
     An entry's type comes from main when main has it (`main_meta(name)`), so a pull request
     cannot promote its own entry to flagship for the queue's sake; a new entry's comes from the
     pull request. `cooldown` is what benchmark.sh at this commit will spend cooling the CPU:
-    before every test, and between the runs of each.
+    before every test, between the runs of each, and after each warm-up round.
     """
     wanted = [p for p in (spec.get("profile") or "").split(",") if p]
     known = profile_order(pr_tree)
     counts = series(pr_tree)
     pause = pacing(pr_tree)
+    warm = warmups(pr_tree)
     allow = read_json(pr_tree / "scripts" / "connections-5m-allowlist.json", pr_tree) or {}
     allowed_5m = set(allow.get("frameworks") or []) if isinstance(allow, dict) else set()
 
@@ -194,7 +202,8 @@ def resolve(spec: dict, pr_tree: Path, main_meta) -> list[dict]:
         cooldown = 0
         if pause and not spec.get("spec_only") and not spec.get("resilience_only"):
             n = sum(counts.get(p, 1) for p in profiles)
-            cooldown = n * (pause[2] - 1) * pause[1] + n * pause[0]
+            w = sum(counts.get(p, 1) * warm.get(p, 0) for p in profiles)
+            cooldown = n * (pause[2] - 1) * pause[1] + n * pause[0] + w * pause[1]
         units.append({
             "framework": name,
             "type": str(on_main.get("type") or meta.get("type") or "")[:32],

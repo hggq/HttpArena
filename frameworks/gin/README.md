@@ -16,6 +16,7 @@ Gin web framework on the Go `net/http` server, default configuration.
 | `/baseline11` | GET | Sums query parameter values |
 | `/baseline11` | POST | Sums query parameters + request body |
 | `/json/{count}?m=N` | GET | First `count` dataset items with `total = price * quantity * m` |
+| `/json` | POST | Binds a JSON document of any structure with `ShouldBindJSON` into `any` (maps, slices, float64) and writes it back (json profile, port 8080) |
 | `/echo` | POST | Returns the request body back verbatim |
 
 ## Notes

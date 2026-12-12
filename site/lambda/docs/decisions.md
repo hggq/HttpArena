@@ -39,6 +39,32 @@ That works at the lambda's own address and on a domain of its own, and not in a 
 below `/features/.../`. Try a change to the site with `dotnet run` (see `tests/README.md`), not as a
 feature.
 
+## Fresh pages, kept fonts, compressed once
+
+The results change with every publish, and a visitor must never see older ones than are online -
+so every answer of the site is `Cache-Control: no-cache`: the browser keeps it, but asks again each
+time, and with the ETag it has gets 304 without the content when nothing changed. The ETag is the
+first half of the SHA-256 of what is sent (the Brotli copy has its own), the same in every run of
+the lambda. Only the fonts (`.woff2`, `.woff`, `.ttf`, `.otf`) are kept for a year without asking:
+they do not change, and one that does is meant to get a name of its own. The pages name their
+files without a hash (`/data.js`, `/assets/sr/sr.css`), so nothing else can be kept that way;
+names with the hash in them, written by `assemble_site.sh`, would let the scripts and styles be
+kept too.
+
+The server compresses what it sends on the fly, at Brotli's fastest: data.js went out as 280 KB.
+So `assemble_site.sh` lays a copy beside every text file of 1 KB or more, `{path}.br`, compressed
+at the best quality by `scripts/precompress_site.mjs` (Node's zlib, nothing to install) - data.js
+is about 140 KB so, the board 10 KB instead of 14 - wherever that makes it 10% smaller. The copies
+are files of the site like any other: kept by their SHA-256, sent when they changed (the output is
+the same for the same file, so a publish of the same site sends nothing), deleted when the site no
+longer has them. A client that takes `br` gets the copy for the path it asked for, with its own
+ETag and `Vary: Accept-Encoding`; every other answer is sent as it is and compressed by the server,
+as before. It is what GenHTTP's `Assets` do with `AllowPrecompressed`, which cannot be used here
+as it is: the site is no tree of files but paths naming content, and a folder answers with its
+`index.html`, which `Assets` leave to others - the board at `/` among them. Compressing in the
+lambda instead, in the background the first time a file is asked for, was tried and dropped: the
+publish has the time, and the first visitor after it gets the copy already.
+
 ## Results are snapshots, kept with their history
 
 `POST api/ingest/publish` takes the repository's `site/data/` at one commit of main - entries,

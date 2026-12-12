@@ -83,8 +83,8 @@ UNEVEN_SKEW_SETTLE="${UNEVEN_SKEW_SETTLE:-10}"
 # Emits one token per line — caller captures with `mapfile -t gc_args`.
 #
 # req_per_conn is only honored for endpoints that don't hardcode their own -r.
-# Today that's the empty (baseline/limited-conn) and ws-echo (echo-ws-limited)
-# cases.
+# Today that's the empty (baseline/limited-conn), json and ws-echo
+# (echo-ws-limited) cases.
 gcannon_build_args() {
     local endpoint="$1" conns="$2" pipeline="$3" duration="$4" req_per_conn="${5:-0}"
     local -a args
@@ -138,6 +138,18 @@ gcannon_build_args() {
             # variance lives inside the handler (sort + render).
             args=("http://localhost:$PORT/fortunes"
                   -c "$conns" -t "$THREADS" -d "$duration" -p "$pipeline")
+            ;;
+        json)
+            # POST /json with every premade body in requests/json/
+            # (scripts/json_bodies.py writes them). gcannon moves a connection
+            # to the next body each time it reconnects, so with -r (the
+            # profile's 25) every connection walks all of them. Each run is
+            # PROFILE_DURATION long.
+            local bodies
+            bodies=$(printf '%s,' "$REQUESTS_DIR"/json/*.raw)
+            args=("http://localhost:$PORT"
+                  --raw "${bodies%,}"
+                  -c "$conns" -t "$THREADS" -d "$duration" -p "$pipeline" -r "$req_per_conn")
             ;;
         json-compressed)
             args=("http://localhost:$PORT"

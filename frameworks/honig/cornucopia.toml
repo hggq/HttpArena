@@ -1,0 +1,13 @@
+queries = "queries"
+destination = "db"
+sync = false
+async = true
+use-workspace-deps = true
+
+[manifest.package]
+name = "db"
+version = "0.0.0"
+publish = false
+
+[types.mapping]
+"pg_catalog.jsonb" = { rust-type = "postgres_types::Json<Vec<String>>", is-copy = false }

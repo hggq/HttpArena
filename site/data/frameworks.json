@@ -491,6 +491,21 @@
       "response": true
     }
   },
+  "corten": {
+    "dir": "corten",
+    "description": "Corten is a server-rendered web framework running on Corten's own HTTP/1.1 connection. Uses typed routes for paths and query parameters, Json for JSON, and Corten's own per-request compression, with every App default (security headers, host and origin checks, deadlines) left on. Built with fat LTO, one codegen unit and Corten's opt-in profile-guided optimization. Training uses HttpArena's own request values (baseline POST body 20; 10 ms delays; JSON counts and multipliers; gzip, br; and 10 KiB TLS echoes), with varied baseline query values and generated data and echo bytes. Runs with jemalloc as in the starter image.",
+    "repo": "https://github.com/corten-run/corten",
+    "type": "experimental",
+    "engine": "corten",
+    "mode": "standard",
+    "website": "https://corten.run",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "cpeak": {
     "dir": "cpeak",
     "description": "Cpeak for Rust is an HTTP framework on hyper with one single-threaded Tokio event loop per core. Routing, path and query parameters through the Cpeak API, JSON through res.json() (sonic-rs), Cpeak's built-in compression (gzip or brotli, per request; gzip set to level 1), cpeak::sleep() for the waits and Cpeak's https option (rustls) for TLS.",
@@ -1263,6 +1278,20 @@
     "type": "engine",
     "engine": "helidon-nima"
   },
+  "honig": {
+    "dir": "honig",
+    "description": "A Honig server generated from an OpenAPI description, served by hyper with one tokio runtime and one listener per core. async-db and fortunes run SQL that cornucopia generates into typed Rust, through a deadpool-postgres pool per core; fortunes renders an Askama template.",
+    "repo": "https://github.com/AlphaJack/honig",
+    "type": "emerging",
+    "engine": "hyper",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "hono-bun": {
     "dir": "hono-bun",
     "description": "Ultrafast Web Standards framework running natively on Bun \u2014 no adapter overhead.",
@@ -1853,6 +1882,17 @@
         "mode": "standard"
       }
     ]
+  },
+  "muro-http": {
+    "dir": "muro-http",
+    "description": "HTTP/1.1 and HTTP/2 library written in muro: checked books decide request framing, admission, keep-alive, HPACK and HTTP/2 flow control, and a C host owns the sockets and calls one handler per request. The endpoint handlers are in src/ in this folder, copied from the library's arena, JSON and static examples: the handler registers every route on the library's router (path parameters, a catch-all for /static) and reads path and query values through the request accessors. Static files come from the static handler in src/ (a cache that follows the directory, with .br and .gz siblings), JSON responses are gzip-compressed with libdeflate, and TLS goes through OpenSSL: HTTP/1.1 on :8081, h2 on :8443, plus cleartext HTTP/1.1 and h2c on :8080 and h2c-only on :8082. One worker process per CPU on every listener (the library's default is one).",
+    "repo": "https://github.com/murolang/muro-http",
+    "type": "experimental",
+    "engine": "muro-http",
+    "mode": "tuned",
+    "completeness": {
+      "request": false
+    }
   },
   "naati": {
     "dir": "naati",
@@ -2889,6 +2929,21 @@
     "completeness": {
       "routing": true,
       "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "tinystruct": {
+    "dir": "tinystruct",
+    "description": "tinystruct on its Netty module (tinystruct-netty-http-server). Routes are @Action methods with path segments bound to arguments and Request/Response injected; the same actions also run from the CLI.",
+    "repo": "https://github.com/tinystruct/tinystruct",
+    "type": "emerging",
+    "engine": "netty",
+    "mode": "standard",
+    "website": "https://tinystruct.org",
+    "completeness": {
+      "routing": true,
+      "middleware": false,
       "request": true,
       "response": true
     }

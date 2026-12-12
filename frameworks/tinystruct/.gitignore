@@ -1,0 +1,12 @@
+target/
+lib/
+bin/
+logs/
+# written by tinystruct's Dispatcher on first run
+AGENTS.md
+CLAUDE.md
+.agents/
+.claude/
+mvnw
+mvnw.cmd
+.mvn/

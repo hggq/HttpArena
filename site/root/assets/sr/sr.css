@@ -1252,6 +1252,14 @@ table.runs{border-collapse:collapse; width:100%; font:500 .76rem/1.3 var(--mono)
   .tray-in{grid-template-columns:minmax(0,1fr)}
 }
 
+/* Seven tabs with their labels: between the wide layout and the one where
+   the labels go, the tabs drop their icons instead, which frees the room the
+   seventh takes */
+@media (min-width:1181px) and (max-width:1500px){
+  .tn svg, .top-nav .fw-btn svg{display:none}
+  .tn, .top-nav .fw-btn{padding:.42rem .5rem}
+}
+
 /* ── phones and narrow windows ── */
 @media (max-width:1180px){
   .plate{flex-basis:clamp(170px, 20vw, 240px)}
@@ -1264,7 +1272,7 @@ table.runs{border-collapse:collapse; width:100%; font:500 .76rem/1.3 var(--mono)
   .top{position:relative; height:auto; padding:.45rem .7rem .55rem; gap:.45rem .5rem; flex-wrap:wrap}
   .top-links, .pg .top-links{margin-left:auto; gap:.2rem}
   .top .icon-btn{width:31px; height:31px}
-  .top-nav{order:3; flex:1 1 100%; display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:.2rem}
+  .top-nav{order:3; flex:1 1 100%; display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:.2rem}
   .tn, .top-nav .fw-btn{justify-content:center; padding:.5rem .2rem; border-color:var(--line); background:var(--panel); font-size:.66rem; letter-spacing:0; min-width:0; white-space:normal; text-align:center; line-height:1.05}
   .tn span, .top-nav .fw-btn span{display:inline}
   .tn svg, .top-nav .fw-btn svg{display:none}
@@ -2015,3 +2023,31 @@ html.aisle .tools .a3d-btn{display:inline-flex}
 /* a test's own view */
 .pweight{margin-left:.9rem; font:500 .8125rem/1 var(--sans); color:var(--text-2); white-space:nowrap; cursor:help}
 .pweight b{margin-left:.3rem; font-weight:650; color:var(--text); font-variant-numeric:tabular-nums}
+/* a new test (NEW_TESTS in gen_leaderboard_data.py): scored, but weight 0 for
+   its first week. The user: "add a mark that says 'new test, weight 0 for first
+   week'". Every header shows NEW ahead of the x0, the note as its tooltip; a
+   test's own view spells the note out. */
+.newt>b{font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:.04em; font-size:.85em}
+.pweight .newt{margin-left:.6rem; padding:1px 6px; border-radius:3px; background:var(--accent-weak); color:var(--accent); font-weight:600}
+
+/* Phones: seven tabs in one row leave FRAMEWORKS too narrow a cell, so they
+   take two rows of four */
+@media (max-width:480px){
+  .top-nav{grid-template-columns:repeat(4, minmax(0,1fr))}
+}
+
+/* ── sponsors (/sponsors/, built from site/data/sponsors.json) ── */
+.doc-body .sp-grid{list-style:none; margin:1rem 0 1.4rem; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:.75rem}
+.doc-body .sp-grid li{margin:0}
+.doc-body .sp-card a{display:flex; flex-direction:column; gap:.4rem; height:100%; box-sizing:border-box; padding:1rem 1.1rem; border:1px solid var(--line); background:var(--panel); color:var(--text); text-decoration:none; font-weight:500}
+.doc-body .sp-card a:hover{border-color:var(--accent); background:var(--panel-2)}
+.doc-body .sp-ico{width:26px; height:26px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.doc-body .sp-name{font:700 1.15rem/1.15 var(--label); letter-spacing:.02em; color:var(--text)}
+.doc-body .sp-gives{color:var(--text-2); font-size:.92rem; line-height:1.35}
+.doc-body .sp-people .sp-card a{flex-direction:row; align-items:center; gap:.8rem}
+.doc-body .sp-avatar{width:48px; height:48px; border:1px solid var(--line); background:var(--panel-2); flex:none}
+.doc-body .sp-people .sp-name{font:600 1rem/1.2 var(--mono); letter-spacing:0}
+.doc-body .sp-cta{margin-top:1.8rem}
+.doc-body .sp-btn{display:inline-flex; align-items:center; gap:.45rem; padding:.6rem 1rem; border:1px solid var(--accent); color:var(--accent); font:600 .92rem/1 var(--label); letter-spacing:.03em; text-transform:uppercase; text-decoration:none}
+.doc-body .sp-btn svg{width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.doc-body .sp-btn:hover{background:var(--accent-weak)}

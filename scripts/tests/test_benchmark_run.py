@@ -47,6 +47,7 @@ STATS_AVG_CPU=1%
 STATS_PEAK_MEM=1MiB
 STATS_BREAKDOWN=""
 declare -A PROFILES=([baseline-h2]=ignored)
+declare -A PROFILE_DURATION=() PROFILE_WARMUP=()
 declare -A BEST_M
 '''
         return subprocess.run(

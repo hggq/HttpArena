@@ -117,6 +117,21 @@ func jsonItems(c *gin.Context) {
 	c.JSON(http.StatusOK, ProcessResponse{Items: items, Count: count})
 }
 
+// jsonPost is POST /json (the json profile): the body is a JSON document of
+// any structure, bound with encoding/json into its own dynamic types
+// (map[string]any, []any, float64, string, bool, nil) and written back.
+// Every number is a float64 here: the profile keeps integers within 2^53,
+// where a float64 is exact, and never sends a whole number with a fraction,
+// so each one is written back as the kind it came as.
+func jsonPost(c *gin.Context) {
+	var doc any
+	if err := c.ShouldBindJSON(&doc); err != nil {
+		c.String(http.StatusBadRequest, "the body is not a JSON document")
+		return
+	}
+	c.JSON(http.StatusOK, doc)
+}
+
 func echoBody(c *gin.Context) {
 	// Read the whole body first: DataFromReader is io.Copy underneath, and
 	// net/http closes the request body once response headers flush with unread
@@ -429,6 +444,7 @@ func main() {
 	r.GET("/baseline11", baseline11)
 	r.POST("/baseline11", baseline11)
 	r.GET("/json/:count", jsonItems)
+	r.POST("/json", jsonPost)
 	r.POST("/echo", echoBody)
 	r.GET("/baseline2", baseline11)
 	r.GET("/static/:filename", staticFile)

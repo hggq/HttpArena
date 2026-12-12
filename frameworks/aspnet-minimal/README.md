@@ -18,6 +18,7 @@ Minimal ASP.NET Core HTTP server using .NET 11 with Kestrel and minimal API rout
 | `/baseline11` | POST | Sums query parameters + request body |
 | `/baseline2` | GET | Sums query parameter values (HTTP/2 variant) |
 | `/json/{count}` | GET | Returns `count` items from the preloaded dataset; honors `Accept-Encoding: gzip/br/deflate` for the `json-comp` profile |
+| `/json` | POST | Binds a JSON document of any structure to a `JsonElement` and writes it back (json profile, port 8080) |
 | `/async-db` | GET | Postgres range query: `SELECT ... WHERE price BETWEEN $min AND $max LIMIT $limit` |
 | `/echo` | POST | Returns the request body back verbatim |
 | `/crud/items` | GET | Paginated list by category with two queries (data + count) |

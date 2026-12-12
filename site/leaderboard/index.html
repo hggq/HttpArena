@@ -23,6 +23,7 @@
       <a class="tn" data-sec="docs" href="/docs/" data-tip="The Knowledge Base: how the benchmark is run, scored and extended."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Knowledge Base</span></a>
       <a class="tn" data-sec="timeline" href="https://timeline.http-arena.com/" data-tip="The Timeline: every result over time, a framework's history on any test against the field."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Timeline</span></a>
       <a class="tn" data-sec="queue" href="https://http-arena-queue.genhttp.run/" data-tip="The benchmark queue: what is on the bench host now, what runs next, and when each pull request's run should start."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/><path d="m17 15 3 3-3 3"/></svg><span>Queue</span></a>
+      <a class="tn" data-sec="sponsors" href="/sponsors/" data-tip="The organizations and people who sponsor HttpArena."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 2.5c0 5.8-7.5 10.4-7.5 10.4z"/></svg><span>Our Sponsors</span></a>
     <!--/chrome:nav--></nav>
     <!--chrome:search--><div class="nav-search" id="nav">
       <div class="ns-box">
@@ -259,6 +260,32 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   function lat(s){ if(!s) return Infinity; var m=String(s).match(/([\d.]+)\s*(us|ms|s)/); if(!m) return Infinity; var v=parseFloat(m[1]); return m[2]==='us'?v:m[2]==='ms'?v*1e3:v*1e6; }
   function cpu(s){ var v=parseFloat(s); return isNaN(v)?0:v; }
   function mem(s){ if(!s) return 0; var m=String(s).match(/([\d.]+)\s*([KMG]i?B)/i); if(!m) return 0; var v=parseFloat(m[1]),u=m[2].toUpperCase(); return u[0]==='G'?v*1024:u[0]==='M'?v:u[0]==='K'?v/1024:v; }
+  // One unit per column. A column's latencies arrive in whatever unit each run
+  // recorded (121.0us next to 44.20ms next to 1.20s), memory as MiB or GiB, which
+  // makes a column hard to read down. colUnits() picks one unit from the column's
+  // median over the whole view, and inUnit() prints a value in it, unit and all,
+  // so a right-aligned column lines its digits up: the same rules
+  // as _lat_unit/_lat_cell/_mem_col in scripts/gen_leaderboard_data.py.
+  function fixedHalfUp(v,d){ var p=Math.pow(10,d), n=Math.floor(v*p+0.5), f=String(n%p);
+    while(f.length<d) f='0'+f; return Math.floor(n/p).toLocaleString('en-US')+(d?'.'+f:''); }
+  function median(xs){ xs=xs.slice().sort(function(a,b){return a-b;}); return xs.length?xs[Math.floor(xs.length/2)]:0; }
+  var LAT_KEY={avg:'avg_latency', p99:'p99_latency', p50:'p50_latency', p999:'p99_9_latency'};
+  function colUnits(rows){
+    var u={};
+    Object.keys(LAT_KEY).forEach(function(k){
+      var xs=[]; rows.forEach(function(r){ var v=lat(r[LAT_KEY[k]]); if(isFinite(v)) xs.push(v); });
+      u[k]=median(xs)<1000?'us':'ms';
+    });
+    var ms=[]; rows.forEach(function(r){ var v=mem(r.memory); if(v>0) ms.push(v); });
+    u.mem=median(ms)>=1024?'GiB':'MiB';
+    return u;
+  }
+  function inUnit(k, r, unit){
+    if(k==='mem'){ var m=mem(r.memory); return m>0 ? (unit==='GiB'?fixedHalfUp(m/1024,1)+' GiB':fixedHalfUp(m,0)+' MiB') : '-'; }
+    var u=lat(r[LAT_KEY[k]]); if(!isFinite(u)) return '-';
+    var v=unit==='us'?u:u/1e3;
+    return fixedHalfUp(v, v>=1000?0:(unit==='us'||v>=100)?1:v>=1?2:3)+(unit==='us'?' \u00b5s':' '+unit);
+  }
   function bw(s){ if(!s) return 0; var m=String(s).match(/([\d.]+)\s*([KMG]?B)\/s/i); if(!m) return 0; var v=parseFloat(m[1]),u=m[2].toUpperCase(); return u[0]==='G'?v*1e9:u[0]==='M'?v*1e6:u[0]==='K'?v*1e3:v; }
   function typeOf(fw){ return (D.meta[fw] && D.meta[fw].type) || 'emerging'; }
   function modeOf(fw){ return (D.meta[fw] && D.meta[fw].mode) || 'standard'; }
@@ -1302,7 +1329,8 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     if(!el || state.view!=='profile' || !p) return;
     var t=leagueType(), fam=familyOf(p);
     el.setAttribute('data-tip', weightTip(p.id, t));
-    el.innerHTML='Weight in the '+esc(FAM_NAME[fam]||scopeLabel(fam))+' composite <b>'+fmtW(weightForType(p.id, t))+'</b>';
+    el.innerHTML='Weight in the '+esc(FAM_NAME[fam]||scopeLabel(fam))+' composite <b>'+fmtW(weightForType(p.id, t))+'</b>'
+      +(newMark(p.id, t)?'<span class="newt">'+esc(p.newTest)+'</span>':'');
   }
 
   // ── columns ──────────────────────────────────────────────
@@ -1432,13 +1460,14 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   // type t: 0 where the profile is not scored, and 1 split evenly over the
   // scored profiles of its group - CON-1M and CON-1M-TLS, Latency-1M and
   // Latency-10K, JSON Comp and JSON TLS each measure one thing twice, so a pair
-  // counts as one test, 0.5 apiece - and 1 for any other. The groups are
-  // WEIGHT_GROUP in gen_leaderboard_data.py, carried on each profile in data.js;
-  // _weight_for() there is this function.
+  // counts as one test, 0.5 apiece - and 1 for any other. A new test is scored
+  // but weighs 0, and takes no share of a group. The groups are WEIGHT_GROUP in
+  // gen_leaderboard_data.py and the new tests NEW_TESTS, carried on each profile
+  // in data.js as "group" and "newTest"; _weight_for() there is this function.
   function weightForType(pid,t){
-    if(!scoredForType(pid,t)) return 0;
+    if(!scoredForType(pid,t) || PROF[pid].newTest) return 0;
     var g=PROF[pid].group; if(!g) return 1;
-    var n=0; D.profiles.forEach(function(p){ if(p.group===g && scoredForType(p.id,t)) n++; });
+    var n=0; D.profiles.forEach(function(p){ if(p.group===g && !p.newTest && scoredForType(p.id,t)) n++; });
     return 1/n;
   }
   // The league the current view ranks. The exclusive types name themselves; any
@@ -1864,17 +1893,23 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   // Why a profile weighs what it does, for the league of type t.
   function weightTip(pid, t){
     var p=PROF[pid], w=weightForType(pid, t), lab=FAM_NAME[familyOf(p)]||scopeLabel(familyOf(p));
+    if(newMark(pid, t)) return p.newTest+': '+p.label+' is scored - ranked, with medals - but adds nothing to the '+lab+' composite yet.';
     if(!w) return 'Weight 0: '+p.label+' is shown for reference and is not part of the composite score.';
     var mates=p.group ? D.profiles.filter(function(q){ return q.group===p.group && scoredForType(q.id, t); }) : [];
     if(mates.length>1) return 'Weight '+String(+w.toFixed(2))+': '+listJoin(mates.map(function(q){ return q.label; }))
       + ' measure the same thing, so they share the weight of one test in the '+lab+' composite.';
     return 'Weight 1: '+p.label+' counts in full in the '+lab+' composite.';
   }
-  // A test column's weight for the league in view, as a header shows it.
+  // A test column's weight for the league in view, as a header shows it. A new
+  // test's carries its mark ahead of the ×0.
   function weightTag(pid, cls){
-    var t=leagueType();
-    return '<span class="'+cls+'" data-tip="'+esc(weightTip(pid, t))+'">'+fmtW(weightForType(pid, t))+'</span>';
+    var t=leagueType(), mark=newMark(pid, t);
+    return '<span class="'+cls+(mark?' newt':'')+'" data-tip="'+esc(weightTip(pid, t))+'">'
+      +(mark?'<b>'+mark+'</b> ':'')+fmtW(weightForType(pid, t))+'</span>';
   }
+  // A new test's mark, where the league of type t scores it: the word headers
+  // show; the full note (NEW_TESTS) is the tooltip and the test's own view.
+  function newMark(pid, t){ return PROF[pid].newTest && scoredForType(pid, t) ? 'new' : ''; }
   // The overall adds the family composites up as they are.
   function famWeightTag(k, cls){
     return '<span class="'+cls+'" data-tip="'+esc('Weight 1: the '+(FAM_NAME[k]||scopeLabel(k))+' composite is added to the overall as it is, its own profiles weighted as on its board.')+'">'+fmtW(1)+'</span>';
@@ -2231,15 +2266,15 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     if(k==='bwreq'){ var b=bw(r.bandwidth), q=r.rps||0; return '<div class="c num sub">'+(b>0&&q>0?fmtBytes(b/q):'-')+'</div>'; }
     if(k==='inbw') return '<div class="c num sub">'+esc(r.input_bw||'-')+'</div>';
     if(k==='l1mscore'){ var v=latScore(state.profile,r.fw); return '<div class="c num"><b>'+(v?v.toFixed(1):'-')+'</b></div>'; }
-    if(k==='p999') return '<div class="c num sub">'+esc(r.p99_9_latency||'-')+'</div>';
+    if(k==='p999') return '<div class="c num sub">'+esc(inUnit(k, r, UNITS[k]))+'</div>';
     if(k==='cpureq') return '<div class="c num sub">'+(r.cpu_per_req_us!=null?esc((+r.cpu_per_req_us).toFixed(2))+' \u00b5s':'-')+'</div>';
     if(k==='cputot'){ var t=cpuTotPct(r,state.profile); return '<div class="c num sub">'+(t==null?'-':esc(t.toFixed(1))+'%')+'</div>'; }
     if(k==='held') return '<div class="c num sub">'+(heldOf(r)>0?fmt(heldOf(r)):'-')+'</div>';
-    if(k==='avg') return '<div class="c num sub">'+esc(r.avg_latency||'-')+'</div>';
-    if(k==='p99') return '<div class="c num sub">'+esc(r.p99_latency||'-')+'</div>';
-    if(k==='p50') return '<div class="c num sub">'+esc(r.p50_latency||'-')+'</div>';
+    if(k==='avg') return '<div class="c num sub">'+esc(inUnit(k, r, UNITS[k]))+'</div>';
+    if(k==='p99') return '<div class="c num sub">'+esc(inUnit(k, r, UNITS[k]))+'</div>';
+    if(k==='p50') return '<div class="c num sub">'+esc(inUnit(k, r, UNITS[k]))+'</div>';
     if(k==='cpu') return '<div class="c num sub">'+esc(r.cpu||'-')+'</div>';
-    if(k==='mem') return '<div class="c num sub">'+esc(r.memory||'-')+'</div>';
+    if(k==='mem') return '<div class="c num sub">'+esc(inUnit(k, r, UNITS[k]))+'</div>';
     return '<div class="c"></div>';
   }
   // A profile's detail view as data, for the table and the rack alike.
@@ -2259,8 +2294,11 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
       return true;
     });
     rows.sort(function(a,b){var x=val(a,state.sortKey),y=val(b,state.sortKey); if(x<y)return -1*state.sortDir; if(x>y)return 1*state.sortDir; return (b.rps||0)-(a.rps||0);});
+    UNITS=colUnits(all);
     return {all:all, rows:rows, rankMap:rankMap, maxRps:maxRps};
   }
+  // The units of the profile view on screen, set by profileModel() for every view that draws it.
+  var UNITS={};
   function renderProfile(){
     var M=profileModel(), all=M.all, rows=M.rows, rankMap=M.rankMap, maxRps=M.maxRps;
     renderTypes();
@@ -2423,11 +2461,11 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     if(k==='l1mscore'){ var v=latScore(state.profile,r.fw); return v?v.toFixed(1):'-'; }
     if(k==='cpureq') return r.cpu_per_req_us!=null?(+r.cpu_per_req_us).toFixed(2)+' µs':'-';
     if(k==='cputot'){ var t=cpuTotPct(r,state.profile); return t==null?'-':t.toFixed(1)+'%'; }
-    if(k==='avg') return r.avg_latency||'-';
-    if(k==='p99') return r.p99_latency||'-';
-    if(k==='p50') return r.p50_latency||'-';
+    if(k==='avg') return inUnit(k, r, UNITS[k]);
+    if(k==='p99') return inUnit(k, r, UNITS[k]);
+    if(k==='p50') return inUnit(k, r, UNITS[k]);
     if(k==='cpu') return r.cpu||'-';
-    if(k==='mem') return r.memory||'-';
+    if(k==='mem') return inUnit(k, r, UNITS[k]);
     return '';
   }
   // The columns that read as a level rather than a figure get a gauge.

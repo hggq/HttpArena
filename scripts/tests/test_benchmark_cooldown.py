@@ -36,9 +36,9 @@ stats_stop() { :; }
 cpu_acct_start() { :; }
 cpu_acct_stop() { :; }
 sleep() { echo "SLEEP $1"; }
-h2load_build_args() { echo ignored; }
+h2load_build_args() { echo "DURATION $4" >&2; echo ignored; }
 h2load_check_version() { return 0; }
-h2load_run() { printf '%s\\n' "$LOAD_OUTPUT"; }
+h2load_run() { echo LOAD >&2; printf '%s\\n' "$LOAD_OUTPUT"; }
 save_result() { :; }
 dump_benchmark_logs() { :; }
 save_benchmark_logs() { :; }
@@ -50,22 +50,28 @@ STATS_AVG_CPU=1%
 STATS_PEAK_MEM=1MiB
 STATS_BREAKDOWN=""
 declare -A PROFILES=([baseline-h2]=ignored)
+declare -A PROFILE_DURATION=() PROFILE_WARMUP=()
 declare -A BEST_M
 '''
 
 
 class CooldownTests(unittest.TestCase):
-    def pauses(self, conns, runs=3, cooldown_run=15):
-        """The pauses one test takes, in order: ('cool', seconds) or ('sleep', seconds)."""
+    def run_test(self, conns, runs=3, cooldown_run=15, plan=""):
+        """run_one for one test; `plan` is bash run before it (PROFILE_WARMUP, PROFILE_DURATION)."""
         script = (HARNESS + function("scripts/lib/common.sh", "cooldown") + "\n" + function("scripts/benchmark.sh", "run_one")
-                  + f"\nRUNS={runs}\nCOOLDOWN_RUN={cooldown_run}\n"
+                  + f"\nRUNS={runs}\nCOOLDOWN_RUN={cooldown_run}\n{plan}\n"
                   + f"run_one baseline-h2 {conns}\n")
         result = subprocess.run(["bash", "-c", script, "test", str(ROOT / "scripts/lib/tools/h2load.sh")],
                                 env={**os.environ, "LOAD_OUTPUT": H2}, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def pauses(self, conns, runs=3, cooldown_run=15, plan=""):
+        """The pauses one test takes, in order: ('cool', seconds) or ('sleep', seconds)."""
+        result = self.run_test(conns, runs, cooldown_run, plan)
         out = []
         for line in result.stdout.splitlines():
-            m = re.match(r"^\[info\] cooling down (\d+)s \(between runs\)$", line)
+            m = re.match(r"^\[info\] cooling down (\d+)s \((?:between runs|after the warm-up)\)$", line)
             if m:
                 out.append(("cool", int(m.group(1))))
                 continue
@@ -95,6 +101,22 @@ class CooldownTests(unittest.TestCase):
 
     def test_a_single_run_has_nothing_to_cool_down_from(self):
         self.assertEqual(self.pauses(256, runs=1), [("sleep", 2)])
+
+    def test_a_warm_up_round_goes_first_and_cools_down_like_a_run(self):
+        plan = "PROFILE_WARMUP[baseline-h2]=1"
+        self.assertEqual(self.pauses(256, plan=plan), [("cool", 15), ("cool", 15), ("cool", 15), ("sleep", 2)])
+        result = self.run_test(256, plan=plan)
+        self.assertEqual(result.stderr.count("LOAD"), 4)
+        self.assertLess(result.stdout.index("[warm-up 1/1]"), result.stdout.index("[run 1/3]"))
+
+    def test_no_warm_up_unless_the_profile_asks(self):
+        result = self.run_test(256)
+        self.assertEqual(result.stderr.count("LOAD"), 3)
+        self.assertNotIn("[warm-up", result.stdout)
+
+    def test_a_profile_can_set_its_own_run_length(self):
+        self.assertIn("DURATION 15s", self.run_test(256, plan="PROFILE_DURATION[baseline-h2]=15s").stderr)
+        self.assertIn("DURATION 5s", self.run_test(256).stderr)
 
     def test_every_test_starts_after_the_test_cool_down(self):
         loop = (ROOT / "scripts/benchmark.sh").read_text()

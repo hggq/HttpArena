@@ -107,7 +107,7 @@ def _slug(name: str) -> str:
     return (re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "unnamed").lower()
 
 
-def merge_results(results_dir: Path, site_data: Path) -> None:
+def merge_results(results_dir: Path, site_data: Path, purge: bool = True) -> None:
     """Fold results/<profile>/<conns>/<framework>.json into the per-framework
     files under site/data/results/.
 
@@ -119,7 +119,9 @@ def merge_results(results_dir: Path, site_data: Path) -> None:
     Rules (unchanged from the flat layout):
       * A new result replaces the existing one for that framework and key
       * Keys the run didn't produce are left alone
-      * Frameworks that no longer exist in frameworks.json are dropped
+      * Frameworks that no longer exist in frameworks.json are dropped, unless
+        purge is False: a saved run folds its rows into the pull request's head
+        with it, and leaves every other file there as the head has it
     """
     # frameworks.json was just rebuilt from meta.json, so its keys are the
     # current display names; anything else is stale (e.g. a renamed framework).
@@ -169,7 +171,7 @@ def merge_results(results_dir: Path, site_data: Path) -> None:
         path.write_text(json.dumps(data, indent=2) + "\n")
         print(f"[updated] {path} - {len(rows)} new, {len(data['results'])} total")
 
-    if valid_names:
+    if purge and valid_names:
         for path in sorted(out_dir.glob("*.json")):
             try:
                 name = json.load(open(path)).get("framework", "")

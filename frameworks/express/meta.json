@@ -17,6 +17,7 @@
     "baseline",
     "pipelined",
     "limited-conn", "async", "latency-1m", "latency-10k",
+    "json",
     "json-comp",
     "json-tls",
     "8gbit",

@@ -10,6 +10,7 @@ Every HTTP/1.1 profile measures one thing at a time, so a number can be attribut
 {{< cards >}}
   {{< card link="baseline" title="Baseline" subtitle="Primary throughput benchmark with persistent keep-alive connections and mixed GET/POST workload." icon="lightning-bolt" >}}
   {{< card link="short-lived" title="Short-lived Connection" subtitle="Connections closed after 10 requests, measuring TCP handshake and connection setup overhead." icon="refresh" >}}
+  {{< card link="json" title="JSON" subtitle="A JSON document of unknown structure posted, parsed into a dynamic tree and sent back - deserialization and serialization in one request. New: weight 0 for its first week." icon="document-text" >}}
   {{< card link="json-compressed" title="JSON Compressed" subtitle="The /json workload with Accept-Encoding: gzip, br and a multiplier parameter - measures serialization plus compression throughput." icon="document-text" >}}
   {{< card link="json-tls" title="JSON over TLS" subtitle="The /json workload over HTTP/1.1 + TLS on port 8081 - measures the cost of encryption on top of serialization." icon="lock-closed" >}}
   {{< card link="8gbit" title="8Gbit (10 KB echo)" subtitle="Posts 10 KB over TLS at a fixed rate and requires it back verbatim - the only profile that loads ingest and egress at once." icon="cloud-upload" >}}

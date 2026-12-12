@@ -13,9 +13,7 @@ The suite is **off by default** — the attacks are destructive and need the who
 "resilience": true
 ```
 
-On a PR, a full `/benchmark` (no `-t`) then runs the suite for that entry **right after its benchmark**, on the self-hosted bench runner, and commits the verdicts to `site/data/resilience/<entry>.json` alongside the benchmark results. It rides the benchmark's slot on purpose: the bench host runs one job at a time, so the suite never competes with another run for CPU, memory or ports — contention that would corrupt a verdict. An entry without the flag is skipped.
-
-To run **only** the suite, without a benchmark, comment `/resilience -f <entry>`; the verdicts are committed to the PR. It goes through the same queue and the same bench host as a benchmark, builds the image itself, and posts the report as its own comment. Only entries with the flag run; naming one that hasn't opted in is a no-op.
+The flag alone runs nothing: `/benchmark` never runs the suite, not even a full one. On a PR, comment `/resilience -f <entry>` to run it; the verdicts are committed to `site/data/resilience/<entry>.json` on the PR. It goes through the same queue as a benchmark and runs on the same self-hosted bench host, which runs one job at a time, so the suite never competes with another run for CPU, memory or ports — contention that would corrupt a verdict. It builds the image itself and posts the report as its own comment. Only entries with the flag run; naming one that hasn't opted in is a no-op.
 
 ## Running it locally
 

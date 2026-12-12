@@ -14,6 +14,8 @@
   "repo": "https://github.com/bootgly/bootgly",
   "website": "https://bootgly.com",
   "enabled": true,
+  "resilience": true,
+  "spec": ["h1", "h2", "ws"],
   "tests": [
     "baseline",
     "latency-1m",
@@ -23,6 +25,7 @@
     "json-comp",
     "json-tls",
     "async-db",
+    "fortunes",
     "8gbit",
     "baseline-h2",
     "static-h2",

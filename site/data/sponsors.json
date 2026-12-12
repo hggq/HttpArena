@@ -1,0 +1,22 @@
+{
+  "organizations": [
+    {
+      "name": "Anthropic",
+      "url": "https://www.anthropic.com/",
+      "gives": "$1,200 in Claude subscriptions",
+      "icon": "spark"
+    },
+    {
+      "name": "GenHTTP",
+      "url": "https://github.com/genhttp/genhttp",
+      "gives": "Hosting: http-arena.com runs on GenHTTP",
+      "icon": "server"
+    }
+  ],
+  "people": [
+    {"github": "nigrosimone"},
+    {"github": "lesismal"},
+    {"github": "0xlorenz"}
+  ],
+  "sponsor_url": "https://github.com/sponsors/MDA2AV"
+}

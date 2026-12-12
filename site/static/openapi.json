@@ -24,6 +24,7 @@
         "Baseline",
         "Pipelined",
         "Async Delay",
+        "JSON Round Trip",
         "JSON",
         "8Gbit Echo",
         "Static Files over TLS",
@@ -110,6 +111,14 @@
       "externalDocs": {
         "description": "Test Profile",
         "url": "https://http-arena.com/docs/test-profiles/h1/async/"
+      }
+    },
+    {
+      "name": "JSON Round Trip",
+      "description": "A JSON document of any structure posted over HTTP/1.1, parsed into a dynamic tree and sent back (json profile). Scored, with weight 0 for its first week.",
+      "externalDocs": {
+        "description": "JSON Round Trip",
+        "url": "https://http-arena.com/docs/test-profiles/h1/json/"
       }
     },
     {
@@ -415,6 +424,93 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/json": {
+      "servers": [
+        {
+          "url": "http://localhost:8080",
+          "description": "HTTP/1.1 plaintext - json"
+        }
+      ],
+      "post": {
+        "tags": [
+          "JSON Round Trip"
+        ],
+        "summary": "Parse a posted JSON document of any structure and send it back",
+        "description": "Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.\n\nThe benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.\n\nValidation draws its documents at random on every run and compares every value, with its type, against the document sent.\n\n**Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.\n\n**Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.",
+        "operationId": "jsonPost",
+        "externalDocs": {
+          "description": "Implementation Guidelines",
+          "url": "https://http-arena.com/docs/test-profiles/h1/json/implementation/"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonDocument"
+              },
+              "example": {
+                "version": 4,
+                "generated": "2026-03-14T09:26:53Z",
+                "orders": [
+                  {
+                    "uid": 482913077,
+                    "summary": "Café \"Nova\" Panel",
+                    "price": 129.99,
+                    "qty": 2,
+                    "lines": [
+                      {
+                        "sku": "KD-48213",
+                        "n": 5
+                      }
+                    ],
+                    "zip": "02134",
+                    "paid": true,
+                    "coupon": null
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The posted document, as it was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonDocument"
+                },
+                "example": {
+                  "version": 4,
+                  "generated": "2026-03-14T09:26:53Z",
+                  "orders": [
+                    {
+                      "uid": 482913077,
+                      "summary": "Café \"Nova\" Panel",
+                      "price": 129.99,
+                      "qty": 2,
+                      "lines": [
+                        {
+                          "sku": "KD-48213",
+                          "n": 5
+                        }
+                      ],
+                      "zip": "02134",
+                      "paid": true,
+                      "coupon": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON (any 4xx is accepted)."
           }
         }
       }
@@ -1462,6 +1558,19 @@
             "example": 3
           }
         }
+      },
+      "JsonDocument": {
+        "description": "Any JSON object or array (json profile): its structure is not known in advance.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": true
+          },
+          {
+            "type": "array",
+            "items": {}
+          }
+        ]
       }
     }
   }

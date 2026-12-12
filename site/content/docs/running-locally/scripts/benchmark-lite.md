@@ -55,7 +55,7 @@ Everything else is shared with `benchmark.sh`: host tuning, the Postgres sidecar
 | `unary-grpc-tls` | 1 | ∞ | 512 | h2load | `GetSum` TLS |
 | `echo-ws` | 1 | ∞ | 512 | gcannon `--ws` | `/ws` |
 
-Not included: `json-tls`, `static-tls`, `async`, `latency-1m`, `latency-10k`, `latency-500k-8cpu`, `fortunes`, `baseline-h2c`, `json-h2c`, `gateway-64`, `gateway-h3`, `production-stack`, `echo-ws-pipeline`, `echo-ws-limited`. A framework subscribed to them simply skips them here.
+Not included: `json`, `json-tls`, `static-tls`, `async`, `latency-1m`, `latency-10k`, `latency-500k-8cpu`, `fortunes`, `baseline-h2c`, `json-h2c`, `gateway-64`, `gateway-h3`, `production-stack`, `echo-ws-pipeline`, `echo-ws-limited`. A framework subscribed to them simply skips them here.
 
 ## First run
 

@@ -195,7 +195,7 @@ done
 # not from frameworks/<fw>/. Covers gateway-64, gateway-h3, production-stack,
 # and any combination thereof.
 _has_isolated_test=false
-for t in baseline pipelined limited-conn uneven-con json-comp json-tls upload \
+for t in baseline pipelined limited-conn uneven-con json json-comp json-tls upload \
          static-tls async-db async latency-1m latency-10k connections-5m connections-1m-tls connections-1m \
          baseline-h2 static-h2 baseline-h2c json-h2c \
          baseline-h3 static-h3 \
@@ -329,10 +329,23 @@ run_one() {
     fi
 
     # Build the load-generator argument vector once up front. PROF_REQ is
-    # only meaningful for gcannon baseline/limited-conn and ws-echo; other
-    # tools ignore the extra positional argument.
+    # only meaningful for gcannon baseline/limited-conn, json and ws-echo; other
+    # tools ignore the extra positional argument. The run length is the
+    # profile's own where it has one (PROFILE_DURATION), else DURATION.
     local -a gc_args
-    mapfile -t gc_args < <("${tool//-/_}_build_args" "$endpoint" "$CONNS" "$PROF_PIPELINE" "$DURATION" "$PROF_REQ")
+    mapfile -t gc_args < <("${tool//-/_}_build_args" "$endpoint" "$CONNS" "$PROF_PIPELINE" \
+        "${PROFILE_DURATION[$profile]:-$DURATION}" "$PROF_REQ")
+
+    # Warm-up rounds (PROFILE_WARMUP in profiles.sh): the same load, run and
+    # thrown away, so the measured runs start from a server that has already
+    # served it. Each is followed by the cool-down every run gets.
+    local warmups="${PROFILE_WARMUP[$profile]:-0}" warmup
+    for warmup in $(seq 1 "$warmups"); do
+        echo ""; echo "[warm-up $warmup/$warmups]"
+        "${tool//-/_}_run" "${gc_args[@]}" \
+            | grep -Ev '^(Warm-up|Main benchmark duration|Stopped all clients|progress: [0-9]+% of clients started|spawning thread #[0-9]+|[0-9]*Warm-up phase is over for thread #[0-9]+)' || true
+        cooldown "${COOLDOWN_RUN:-0}" "after the warm-up"
+    done
 
     # ── Best-of-N runs ──────────────────────────────────────────────────
     #
@@ -818,7 +831,7 @@ save_result() {
   "memory": "$best_mem",
   "connections": $CONNS,
   "threads": $THREADS,
-  "duration": "${BEST_M[duration]:-$DURATION}",
+  "duration": "${BEST_M[duration]:-${PROFILE_DURATION[$profile]:-$DURATION}}",
   "pipeline": $PROF_PIPELINE,
   "bandwidth": "${BEST_M[bandwidth]:-0}",$([ -n "${BEST_M[input_bw]:-}" ] && printf '\n  "input_bw": "%s",' "${BEST_M[input_bw]}")
   "reconnects": ${BEST_M[reconnects]:-0},

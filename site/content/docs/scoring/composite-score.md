@@ -48,6 +48,7 @@ Every profile has a weight, shown on its column header in each view of the board
 
 - **1** for a scored profile: its 0–1,000 counts in full.
 - **0** for a profile that is not scored for the entry's type: a reference column adds nothing.
+- **0** for a new test, for its first week. It is scored - it has its column, its ranking and its medals - but adds nothing to the composite yet, so a test the field has not taken up moves nobody's rank. Its column header is marked **NEW**, with the note *new test, weight 0 for first week*. JSON is new now.
 - **A share of 1** for the profiles of a group. Some profiles measure one thing twice, so the scored profiles of a group share the weight of one profile between them and count as one test:
 
 | Group | Profiles | Weight each |
@@ -58,7 +59,7 @@ Every profile has a weight, shown on its column header in each view of the board
 
 A type that scores only one profile of a group gives that one the whole 1: engine and infrastructure entries are not scored on JSON Compressed, so JSON TLS weighs 1 for them.
 
-Summing instead of averaging means the composite scales with the number of scored profiles: a framework that places well in many profiles separates cleanly from one that only wins a single profile. A perfect-across-the-board framework earns 1,000 points times the weight of each profile. On the HTTP/1.1 board, framework entries are scored on 10 profiles whose weights add up to 7, so the raw-throughput ceiling there is 7,000, rising to 10,500 when the memory-efficiency toggle is on (each profile adds up to 500 more points, times its weight). Engine entries are scored on a smaller subset whose weights also add up to 7, and infrastructure entries on five profiles of weight 1.
+Summing instead of averaging means the composite scales with the number of scored profiles: a framework that places well in many profiles separates cleanly from one that only wins a single profile. A perfect-across-the-board framework earns 1,000 points times the weight of each profile. On the HTTP/1.1 board, framework entries are scored on 11 profiles whose weights add up to 7 (JSON, new, weighs 0 for its first week), so the raw-throughput ceiling there is 7,000, rising to 10,500 when the memory-efficiency toggle is on (each profile adds up to 500 more points, times its weight). Engine entries are scored on a smaller subset whose weights also add up to 7, and infrastructure entries on five profiles of weight 1.
 
 Frameworks that don't participate in a scored profile receive 0 for that profile, which lowers their composite by that profile's full ceiling: 1,000 points times its weight.
 
@@ -72,7 +73,7 @@ The **Overall** view, first under Composite on the board, adds the family compos
 overall = H/1.1 + H/2 + H/3 + gRPC + WebSocket
 ```
 
-Each family is scored exactly as its own board scores it - its own scored profiles for the entry's type, their weights, its own leaders, the completeness factor where that board applies it - and nothing is re-weighted on top: each family composite weighs 1. Every scored profile is worth its weight times 1,000 to its leader there and here, so a family counts for what its weights add up to: for framework entries that is 7 on HTTP/1.1 (ten profiles, three pairs of them at half weight), 4 on HTTP/2, 2 on HTTP/3, 2 on gRPC and 3 on WebSocket. A family an entry does not serve adds nothing, so the overall rewards breadth as well as speed.
+Each family is scored exactly as its own board scores it - its own scored profiles for the entry's type, their weights, its own leaders, the completeness factor where that board applies it - and nothing is re-weighted on top: each family composite weighs 1. Every scored profile is worth its weight times 1,000 to its leader there and here, so a family counts for what its weights add up to: for framework entries that is 7 on HTTP/1.1 (eleven profiles: three pairs of them at half weight, and JSON at 0 for its first week), 4 on HTTP/2, 2 on HTTP/3, 2 on gRPC and 3 on WebSocket. A family an entry does not serve adds nothing, so the overall rewards breadth as well as speed.
 
 Each family gets a column with the entry's score on that board and the place it holds there. A type with no scored profile in a family has no column for it: infrastructure entries are scored on no gRPC or WebSocket profile.
 
@@ -97,6 +98,7 @@ The tables below show whether a profile counts for framework entries. Engines an
 | CON-1M | Yes | 0.5 | Connections held on a ramp to a million (from 1,024, 100K more a step, one request per connection every 4 s), stopped by failing connections or a p99 over 1 s; scored on the share of the million held times CPU per request, memory per connection, p50 and p99 ([held-connection score](/docs/test-profiles/h1/connections/implementation/#scoring)) |
 | CON-1M-TLS | Yes | 0.5 | The same over TLS 1.3 |
 | CON-5M | No (*) | 0 | Five million held connections at 1.25M req/s. Reference-only, and run only for the entries on the allowlist |
+| JSON | Yes | 0 (new: weight 0 for its first week) | Any JSON document of unknown structure posted, parsed into a dynamic tree and sent back |
 | JSON Compressed | Yes | 0.5 | JSON with `Accept-Encoding: gzip, br` and multiplier `?m=N` |
 | JSON TLS | Yes | 0.5 | JSON workload over HTTP/1.1 + TLS on port 8081 |
 | 8Gbit | Yes | 1 | 10 KB echoed over TLS at a fixed 50K req/s; scored on CPU cost and latency (0-100 score, see above) |
@@ -205,7 +207,7 @@ B actually wins the memory term despite A's 5× throughput advantage, because `s
 Types are scored **separately** - each has its own composite ranking and normalization pool. The scored profiles differ by type:
 
 - **Frameworks** (Flagship, Emerging and Experimental, in either Standard or Tuned mode) are scored on every profile marked *Yes* above, across H/1.1, H/2, H/3, Gateway, gRPC, WebSocket and Database.
-- **Engines** are scored on the same set minus JSON Compressed and JSON h2c (so JSON TLS weighs 1 for them, the whole of its group), since most engines don't implement compression negotiation or a JSON pipeline over h2c: Baseline, Short-lived, Async Delay, Latency-10K, Latency-1M, JSON TLS, 8Gbit, H/2 Baseline, Static and Baseline h2c, H/3 (both), gRPC (both), the gateway profiles, WebSocket, and Async DB and Fortunes.
+- **Engines** are scored on the same set minus JSON Compressed and JSON h2c (so JSON TLS weighs 1 for them, the whole of its group), since most engines don't implement compression negotiation or a JSON pipeline over h2c: Baseline, Short-lived, Async Delay, Latency-10K, Latency-1M, JSON (new, weight 0 for its first week), JSON TLS, 8Gbit, H/2 Baseline, Static and Baseline h2c, H/3 (both), gRPC (both), the gateway profiles, WebSocket, and Async DB and Fortunes.
 - **Infrastructure** (nginx, Caddy, h2o and similar proxies / static-file servers) is scored on the nine profiles a server can answer without an application framework behind it: Baseline, Pipelined, Short-lived, JSON TLS, Static TLS, and Baseline and Static over both H/2 and H/3. Everything else may be displayed as reference data but does not count.
 
 Note that the infrastructure set is not a subset of the framework set. Pipelined is reference-only for frameworks and engines - it measures batching more than framework throughput - but for a proxy that behaviour is exactly what is being compared, so it counts there and only there. Static TLS works the same way: serving files is the job of a static-file server, so it counts for infrastructure only.

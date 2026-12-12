@@ -14,8 +14,19 @@
 // asked for without its slash is sent on to it as GitHub Pages did, and a path that is nothing
 // answers 404 with the site's own 404.html. Any origin may read it, as on Pages: the docs open
 // openapi.json in Redoc, on an origin of its own.
+//
+// Every answer names its content by its SHA-256 in the ETag, and a browser that has it is told it
+// is unchanged. Browsers keep the fonts for a year and ask again for everything else each time
+// (no-cache): the pages and data.js change with the results, and a visitor always sees the
+// newest. assemble_site.sh lays a Brotli copy beside every text file, {path}.br, compressed at the
+// best quality; a client that takes br gets that, as GenHTTP's Assets do with AllowPrecompressed,
+// and the server compresses only what has none, on the fly and at its fastest.
 
 using System.Security.Cryptography;
+
+using GenHTTP.Modules.Compression.Algorithms;
+using GenHTTP.Modules.Compression.Providers;
+using GenHTTP.Modules.IO.Streaming;
 
 /// <summary>What the site store may do with the workspace: read its site/ folder, and keep files there.</summary>
 public record SiteFolder(IResourceContainer Content, Func<string[]> List, Func<string, bool> Exists, Action<string, byte[]> Write, Action<string> Delete);
@@ -31,6 +42,9 @@ public record SiteStatus(string Commit, DateTime? Published, int Files);
 
 public record SiteContentInfo(string Sha256, long Bytes);
 
+/// <summary>A file of the site as it is sent - as its Brotli copy, where Brotli is set - with the ETag and Cache-Control it is sent with.</summary>
+public sealed record SiteFile(IResource Resource, ContentType Type, ByteString ETag, ByteString CacheControl, bool Brotli);
+
 /// <summary>What a publish did. Unchanged: the site already was exactly this.</summary>
 public record SitePublishSummary(long Id, string Commit, int Files, int Changed, int Removed, int Deleted, bool Unchanged);
 
@@ -45,6 +59,13 @@ public sealed class SiteStore
 
     private static readonly ContentType Unknown = new("application/octet-stream");
 
+    private static readonly HashSet<string> Fonts = [".woff2", ".woff", ".ttf", ".otf"];
+
+    // a font that changes gets a name of its own; everything else is asked for again each time
+    private static readonly ByteString Year = new("public, max-age=31536000");
+
+    private static readonly ByteString Revalidate = new("no-cache");
+
     private readonly Lock _gate = new();
 
     private readonly SiteFolder _folder;
@@ -54,7 +75,9 @@ public sealed class SiteStore
 
     private sealed record Served(string Commit, DateTime? Published, Dictionary<string, Entry> Files);
 
-    private sealed record Entry(string Sha256, ContentType Type);
+    // what a request needs is made once, when a publish or the start of the lambda loads the site;
+    // Copy is the entry of {path}.br, the file compressed with Brotli at build time, if the site has one
+    private sealed record Entry(string Sha256, ContentType Type, ByteString ETag, ByteString CacheControl, Entry Copy = null);
 
     public SiteStore(SiteFolder folder)
     {
@@ -66,17 +89,23 @@ public sealed class SiteStore
 
     public bool Has(string path) => _served.Files.ContainsKey(path);
 
-    /// <summary>The file served at a path, null where the site has none.</summary>
-    public async ValueTask<(IResource Resource, ContentType Type)?> OpenAsync(string path)
+    /// <summary>The file served at a path - its Brotli copy for a client that takes br, where there is one - null where the site has none.</summary>
+    public async ValueTask<SiteFile> OpenAsync(string path, bool brotli = false)
     {
         if (!_served.Files.TryGetValue(path, out var entry))
         {
             return null;
         }
 
+        // sent as the file it is a copy of: its type and Cache-Control, its own ETag
+        if (brotli && entry.Copy is { } copy && await _folder.Content.TryGetResourceAsync(new PathSegment(copy.Sha256)) is { } compressed)
+        {
+            return new SiteFile(compressed, entry.Type, copy.ETag, entry.CacheControl, true);
+        }
+
         var resource = await _folder.Content.TryGetResourceAsync(new PathSegment(entry.Sha256));
 
-        return resource != null ? (resource, entry.Type) : null;
+        return resource != null ? new SiteFile(resource, entry.Type, entry.ETag, entry.CacheControl, false) : null;
     }
 
     public SiteStatus Status()
@@ -199,7 +228,7 @@ public sealed class SiteStore
 
             transaction.Commit();
 
-            _served = new Served(publish.Commit, publish.Created, upload.Files.ToDictionary(f => f.Key, f => new Entry(f.Value, TypeOf(f.Key))));
+            _served = new Served(publish.Commit, publish.Created, Entries(upload.Files));
 
             var keep = upload.Files.Values.ToHashSet();
 
@@ -229,12 +258,28 @@ public sealed class SiteStore
 
         var last = db.SitePublishes.AsNoTracking().OrderByDescending(p => p.Id).FirstOrDefault();
 
-        var files = db.SiteFiles.AsNoTracking().ToDictionary(f => f.Path, f => new Entry(f.Sha256, TypeOf(f.Path)));
+        var files = Entries(db.SiteFiles.AsNoTracking().ToDictionary(f => f.Path, f => f.Sha256));
 
         return new Served(last?.Commit, last?.Created, files);
     }
 
-    private static ContentType TypeOf(string path) => path.GuessContentType() ?? Unknown;
+    private static Dictionary<string, Entry> Entries(Dictionary<string, string> files)
+    {
+        var entries = files.ToDictionary(f => f.Key, f => EntryOf(f.Key, f.Value));
+
+        return entries.ToDictionary(e => e.Key, e => entries.TryGetValue(e.Key + ".br", out var copy) ? e.Value with { Copy = copy } : e.Value);
+    }
+
+    private static Entry EntryOf(string path, string sha256)
+    {
+        // the first 32 hex digits of the SHA-256 tell every content apart, in every run of the lambda
+        var eTag = new ByteString($"\"{sha256[..32]}\"");
+
+        // fonts are kept a year, everything else is asked for again each time
+        var cacheControl = Fonts.Contains(Path.GetExtension(path).ToLowerInvariant()) ? Year : Revalidate;
+
+        return new Entry(sha256, path.GuessContentType() ?? Unknown, eTag, cacheControl);
+    }
 
     private static string Blob(string sha256) => Prefix + sha256;
 
@@ -299,6 +344,16 @@ public sealed class SiteHandler(SiteStore site) : IHandler
 
     private static readonly ContentType Text = new("text/plain; charset=utf-8");
 
+    private static readonly BrotliAlgorithm Brotli = new();
+
+    private static readonly ReadOnlyMemory<byte>? BrotliEncoding = Brotli.Name.Bytes;
+
+    private static readonly ByteString CacheControl = new("Cache-Control");
+
+    private static readonly ByteString AllowOrigin = new("Access-Control-Allow-Origin");
+
+    private static readonly ByteString AnyOrigin = new("*");
+
     public ValueTask PrepareAsync(IServer server) => ValueTask.CompletedTask;
 
     public async ValueTask<IResponse> HandleAsync(IRequest request)
@@ -314,9 +369,9 @@ public sealed class SiteHandler(SiteStore site) : IHandler
 
         var name = path.Length == 0 ? "index.html" : target.HasTrailingSlash ? path + "/index.html" : path;
 
-        if (await site.OpenAsync(name) is (var resource, var type))
+        if (await site.OpenAsync(name, AcceptsBrotli(request)) is { } file)
         {
-            return Respond(request).Content(resource, type).Build();
+            return Send(request, file);
         }
 
         if (!site.Published)
@@ -338,9 +393,61 @@ public sealed class SiteHandler(SiteStore site) : IHandler
 
         var notFound = Respond(request).Status(ResponseStatus.NotFound);
 
-        return (await site.OpenAsync("404.html") is (var page, _) ? notFound.Content(page, Html) : notFound.Content("Not found.", Text)).Build();
+        return (await site.OpenAsync("404.html") is { } page ? notFound.Content(page.Resource, Html) : notFound.Content("Not found.", Text)).Build();
+    }
+
+    /// <summary>A file of the site, or 304 when If-None-Match names it already.</summary>
+    private static IResponse Send(IRequest request, SiteFile file)
+    {
+        var response = Respond(request).Header(KnownHeaders.ETag, file.ETag).Header(CacheControl, file.CacheControl);
+
+        // the server's compression adds Vary to what it compresses, and a second one beside this
+        if (file.Brotli)
+        {
+            response.Header(KnownHeaders.Vary, KnownHeaders.AcceptEncoding);
+        }
+
+        if (IsCurrent(request, file.ETag))
+        {
+            return response.Status(ResponseStatus.NotModified).Build();
+        }
+
+        return response.Content(ResourceContent.Rent(file.Resource, file.Type, file.Brotli ? BrotliEncoding : null)).Build();
+    }
+
+    private static bool AcceptsBrotli(IRequest request)
+        => request.Header.Headers.GetEntry(KnownHeaders.AcceptEncoding) is { } accepted && AcceptEncodingHeader.IsSupported(accepted, Brotli.Name);
+
+    /// <summary>Whether If-None-Match names the ETag, or any (*).</summary>
+    private static bool IsCurrent(IRequest request, ByteString eTag)
+    {
+        if (request.Header.Headers.GetEntry(KnownHeaders.IfNoneMatch) is not { } cached)
+        {
+            return false;
+        }
+
+        // what a browser sends: the one ETag it was given
+        if (cached == eTag)
+        {
+            return true;
+        }
+
+        // a list, a weak ETag or any: rare, and read as text
+        var expected = eTag.ToString();
+
+        foreach (var part in cached.ToString().Split(',', StringSplitOptions.TrimEntries))
+        {
+            var tag = part.StartsWith("W/", StringComparison.Ordinal) ? part[2..] : part;
+
+            if (tag == expected || tag == "*")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Every answer of the site, readable from any origin.</summary>
-    private static IResponseBuilder Respond(IRequest request) => request.Respond().Header("Access-Control-Allow-Origin", "*");
+    private static IResponseBuilder Respond(IRequest request) => request.Respond().Header(AllowOrigin, AnyOrigin);
 }

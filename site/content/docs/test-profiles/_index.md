@@ -31,7 +31,7 @@ Five load generators are dispatched per profile - each one is built for a specif
 |-----------|-------|
 | Load generators | `gcannon` (HTTP/1.1, WebSocket), `wrk` (`static-tls`, `json-tls`), `zrk` (fixed-rate: `latency-*`, `8gbit`), `h2load` (HTTP/2, h2c, gRPC, gateway), `h2load-h3` (HTTP/3 / QUIC) |
 | Threads | 64 for every generator (`$THREADS` / `$H2THREADS` / `$H3THREADS`), 32 on the [database profiles](database/) (`$DB_THREADS`) |
-| Duration | 5s default; `async` and `async-db` 10s, `latency-*` 20s |
+| Duration | 5s default; `async` and `async-db` 10s, `json` 15s after one unmeasured 15s warm-up round, `latency-*` 20s |
 | Runs | 3 per (profile, connection count) - the best run is kept (highest RPS, or highest score on the fixed-rate profiles) |
 | Networking | Docker `--network host` for all containers (server + load generator + Postgres + Redis sidecars) |
 

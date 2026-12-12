@@ -133,6 +133,16 @@ declare -A PROFILES=(
     # gcannon's marks); the row also keeps the first's and the ratio of the two.
     # Reference-only.
     [uneven-con]="1|0|0-31,64-95|64000|uneven-con"
+    # JSON: POST /json over HTTP/1.1. The body is a JSON document of 2 to
+    # 24 KiB whose structure the server does not know in advance; it parses
+    # it into its dynamic JSON type and sends the same document back, so both
+    # directions of a JSON API are measured, not only serialization. The 23 bodies are premade in requests/json/
+    # (scripts/json_bodies.py), each with a structure of its own; a
+    # connection sends 25 requests, then reconnects and moves on to the next
+    # body. One warm-up round, then RUNS runs of 15 s (PROFILE_WARMUP,
+    # PROFILE_DURATION below). Scored, at weight 0 for its first week
+    # (NEW_TESTS in gen_leaderboard_data.py).
+    [json]="1|25|0-31,64-95|4096|json"
     [json-comp]="1|0|0-31,64-95|4096,16384|json-compressed"
     [json-tls]="1|0|0-31,64-95|4096|json-tls"
     # 8Gbit: 100 KB up and the same 100 KB back, over TLS. The only profile
@@ -171,7 +181,7 @@ declare -A PROFILES=(
 
 PROFILE_ORDER=(
     baseline pipelined limited-conn
-    json-comp json-tls
+    json json-comp json-tls
     8gbit
     static-tls async-db
     fortunes
@@ -196,6 +206,18 @@ PROFILE_ORDER=(
     connections-5m
     connections-1m-tls
     connections-1m
+)
+
+# Run plans that differ from the default, which is RUNS runs of DURATION
+# (common.sh), best kept, with nothing before them. PROFILE_DURATION is the
+# length of each run; PROFILE_WARMUP is how many discarded rounds of the same
+# load go first, to bring a JIT, a pool or a cache to where it serves under
+# load before anything is measured. Both are read by run_one in benchmark.sh.
+declare -A PROFILE_DURATION=(
+    [json]=15s
+)
+declare -A PROFILE_WARMUP=(
+    [json]=1
 )
 
 # The held-connection profiles. Everything the harness does around their load

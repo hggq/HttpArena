@@ -99,6 +99,14 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(self.resolve("paozhu", "baseline")[0]["cooldown"], 2 * 15 + 30)
         self.assertEqual(self.resolve("paozhu", spec_only=True)[0]["cooldown"], 0)
 
+    def test_a_warm_up_round_adds_the_run_cool_down_after_it(self):
+        self.pace(30, 15)
+        path = self.pr / "scripts" / "lib" / "profiles.sh"
+        path.write_text(path.read_text() + "declare -A PROFILE_WARMUP=(\n    [json-tls]=1\n)\n")
+        # json-tls's two connection counts each warm up once, then cool down like a run
+        self.assertEqual(self.resolve("paozhu")[0]["cooldown"], 3 * 2 * 15 + 3 * 30 + 2 * 15)
+        self.assertEqual(self.resolve("paozhu", "baseline")[0]["cooldown"], 2 * 15 + 30)
+
     def test_every_test_the_entry_subscribes_to_that_benchmark_sh_knows(self):
         [unit] = self.resolve("paozhu")
         self.assertEqual(unit["profiles"], ["baseline", "json-tls"])   # 5m not allowed, not-a-test unknown

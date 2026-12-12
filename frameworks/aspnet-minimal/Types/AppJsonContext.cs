@@ -1,9 +1,11 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace HttpArena.Types;
 
 [JsonSerializable(typeof(ItemsResponse<ProcessedItem>))]
 [JsonSerializable(typeof(ItemsResponse<Item>))]
+[JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(Item))]
 [JsonSerializable(typeof(List<Item>))]
 [JsonSerializable(typeof(ProcessedItem))]

@@ -323,21 +323,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # The files this run wrote. Results are one file per framework (#751), so a run
-          # only ever touches the frameworks it benchmarked; the filename is the slugified
-          # display_name. Compliance scores (spec.sh) and resilience verdicts (resilience.sh)
-          # are named by directory, so variants sharing a display name own a file each, and
-          # are listed even when gone, so an entry that dropped "spec" or "resilience" drops
-          # its file. current.json is the bench host as this run found it.
-          files=(site/data/current.json)
+          # What this run wrote, and nothing else. The head it saves onto can hold what another
+          # run saved in the meantime (two requests on one pull request are both pinned to the
+          # head they were asked on), and copying this tree's whole files over it put back
+          # what that run had replaced (#1972). Container logs, compliance scores (spec.sh),
+          # resilience verdicts (resilience.sh) and current.json go as files, when this run
+          # created, rewrote or removed them against the commit it checked out: an entry that
+          # dropped "spec" or "resilience" drops its file. Results go as rows (below).
           dirs=()
+          paths=(site/data/current.json)
           for fw in $LIST; do
             dirs+=("frameworks/$fw")
-            while IFS= read -r f; do files+=("$f"); done < <(find site/static/logs -name "$fw.log" 2>/dev/null)
-            SLUG=$(python3 -c "import json,re,sys;n=json.load(open('frameworks/%s/meta.json'%sys.argv[1])).get('display_name',sys.argv[1]);print((re.sub(r'[^A-Za-z0-9._-]+','-',n).strip('-') or 'unnamed').lower())" "$fw" 2>/dev/null || echo "")
-            [ -n "$SLUG" ] && files+=("site/data/results/${SLUG}.json")
-            files+=("site/data/spec/${fw}.json" "site/data/resilience/${fw}.json")
+            paths+=("site/static/logs/*/$fw.log" "site/data/spec/${fw}.json" "site/data/resilience/${fw}.json")
           done
+          mapfile -d '' -t files < <(git ls-files -z --modified --others -- "${paths[@]}")
 
           BASE="$RAN"
           if [ -n "$NOW" ] && [ -n "$RAN" ] && [ "$NOW" != "$RAN" ]; then
@@ -369,6 +368,12 @@ jobs:
               rm -f "$SAVE/$f"
             fi
           done
+          # the rows benchmark.sh wrote to results/, folded into the head's results files the
+          # way it folded them into this tree: a row the run did not measure stays as it is
+          if [ "$SPEC_ONLY" != "true" ] && [ "$RESILIENCE_ONLY" != "true" ] && [ -d results ]; then
+            python3 -c 'import sys; sys.path.insert(0, "scripts"); import rebuild_site_data as r; from pathlib import Path; r.merge_results(Path("results"), Path(sys.argv[1]) / "site" / "data", purge=False)' "$SAVE" > /dev/null
+            files+=(site/data/results)
+          fi
           # frameworks.json is every meta.json of the branch, rebuilt as the branch has them,
           # so the commit carries the pull request's own entries and none of main's
           python3 -c 'import sys; sys.path.insert(0, "scripts"); import rebuild_site_data as r; from pathlib import Path; r.rebuild_frameworks_json(Path(sys.argv[1]), Path(sys.argv[1]) / "site" / "data")' "$SAVE" > /dev/null

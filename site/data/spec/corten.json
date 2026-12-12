@@ -1,0 +1,14 @@
+{
+  "framework": "corten",
+  "dir": "corten",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d50d818",
+      "passed": 159,
+      "total": 159,
+      "warnings": 18,
+      "failed": []
+    }
+  }
+}
