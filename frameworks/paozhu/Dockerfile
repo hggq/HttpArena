@@ -46,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Pinned so mini_project.sh, the controller generator and the CMake entry point
 # stay in sync with the scaffold this entry was written against.
-ARG PAOZHU_REF=c89ef2f85f9b48cc13a2f4a1c30c0a0f2d4c5ae3
+ARG PAOZHU_REF=e3f7f1302418c96fc48e9f0dd51ac8a19f3e95aa
 WORKDIR /paozhu
 # Prefer a source archive shipped in the build context (offline / slow-GitHub
 # environments); otherwise fetch the pinned revision from codeload. The direct

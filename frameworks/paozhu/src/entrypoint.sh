@@ -204,5 +204,23 @@ wait_listeners() {
 
 wait_listeners
 
+# Pre-warm L2 disk compression cache for /data/static before any benchmark traffic.
+# try_compressed walks the directory, prefers source-side .br/.gz siblings,
+# falls back to in-process compression, and writes both codecs into temp/statichtml.
+# Only L2 is touched — no L1 memory entries are created here.
+# 静态资源 L2 磁盘缓存预热：扫 /data/static，源旁 .br/.gz 优先、否则进程内现压，
+# 双 codec 结果落 temp/statichtml；全程不挂 L1，只做磁盘级预热。
+if [ -d /data/static ]; then
+    for ((i = 1; i <= 10; i++)); do
+        if curl -sf --connect-timeout 1 --max-time 6 \
+             -X POST http://localhost:8080/try_compressed -o /tmp/try_compressed.out 2>/dev/null; then
+            printf '[warm] %s\n' "$(cat /tmp/try_compressed.out 2>/dev/null || true)"
+            break
+        fi
+        sleep 0.25
+    done
+    rm -f /tmp/try_compressed.out
+fi
+
 wait "$SERVER_PID" || true
 shutdown

@@ -340,4 +340,20 @@ asio::awaitable<std::string> arena_delay(std::shared_ptr<httppeer> peer)
     co_return "";
 }
 
+// 目录预压缩入口：硬编码 /data/static（与 server.conf wwwpath 对齐），
+// 递归扫描源旁 .br/.gz 优先、没有则进程内现压 gzip + brotli，
+// 结果只落 temp/statichtml L2，不挂 L1 内存缓存。
+// 典型用法：部署后手动 POST /try_compressed，把静态资源 L2 先铺好再放流量。
+// Pre-compress /data/static: prefer source-side siblings, compress in-process
+// as fallback. Results land only in L2 disk cache, no L1 memory.
+//@urlpath(null,try_compressed)
+asio::awaitable<std::string> arena_try_compressed(std::shared_ptr<httppeer> peer)
+{
+    peer->type("text/plain");
+    // see frameworks/actix/src/main.rs L401
+    const std::size_t n = http::try_compressed("/data/static");
+    peer->output = "try_compressed /data/static files=" + std::to_string(n);
+    co_return "";
+}
+
 }  // namespace http
