@@ -143,10 +143,10 @@ COPY src/conf/openssl.cnf /app/conf/openssl.cnf
 COPY src/conf/orm.conf /app/conf/orm.conf.tpl
 COPY src/entrypoint.sh /entrypoint.sh
 
-RUN mkdir -p /app/www/default /app/module/view /app/module/controller \
+RUN mkdir -p /data/static /app/module/view /app/module/controller \
              /app/models /app/orm /app/view /app/temp /app/log /app/cache \
              /app/plugins /app/libs && \
-    printf 'Hello World! Paozhu\n' > /app/www/default/index.html && \
+    printf 'Hello World! Paozhu\n' > /data/index.html && \
     chmod +x /entrypoint.sh
 
 # Keeps the harness' RSA-2048 certificate while refusing TLS < 1.2 and the
