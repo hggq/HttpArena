@@ -1,19 +1,28 @@
 # paozhu — HttpArena entry
 #
 # A build stage fetches the pinned upstream framework source and compiles the
-# app, then a slim runtime stage whose CMD is the server. paozhu is not a
+# app, then a runtime stage whose CMD is the server. paozhu is not a
 # linkable library: the application *is* a paozhu project, so its build graph
 # comes from the pinned src/CMakeLists.txt — a snapshot of the upstream file
 # with ENABLE_BENCHMARK=ON and the foreground main_docker.cpp entry baked in.
 
-FROM debian:bookworm AS build
+# Both stages use ubuntu:26.04 (resolute LTS). Ubuntu's OpenSSL runtime package
+# is libssl3t64 (Debian calls it libssl3), and apt sources use the deb822
+# /etc/apt/sources.list.d/ubuntu.sources format.
+FROM ubuntu:26.04 AS build
 
-# Optional apt mirror for networks where deb.debian.org is slow; empty keeps
-# the distro default, e.g. --build-arg APT_MIRROR=mirrors.aliyun.com
+# Optional apt mirror for networks where the default mirrors are slow; empty
+# keeps the distro default, e.g. --build-arg APT_MIRROR=mirrors.aliyun.com
+# (Ubuntu mirrors expose the pool as <mirror>/ubuntu, Debian as <mirror>/debian).
 ARG APT_MIRROR=""
 RUN if [ -n "$APT_MIRROR" ]; then \
-        find /etc/apt -name '*.sources' -o -name 'sources.list' | \
-            xargs -r sed -i "s|deb.debian.org/debian|${APT_MIRROR}/debian|g"; \
+        find /etc/apt \( -name '*.sources' -o -name 'sources.list' \) -type f | \
+            xargs -r sed -i \
+                -e "s|deb.debian.org/debian|${APT_MIRROR}/debian|g" \
+                -e "s|http://archive.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|https://archive.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|http://security.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|https://security.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g"; \
     fi
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -99,10 +108,22 @@ RUN cmake -B build -S . \
     test -f viewsrc/view/techempower/fortunes.cpp && \
     cmake --build build -j"$(nproc)"
 
-FROM debian:bookworm-slim
+FROM ubuntu:26.04
+
+# ARGs are stage-scoped: re-declare so the mirror rewrite below sees the value.
+ARG APT_MIRROR=""
+RUN if [ -n "$APT_MIRROR" ]; then \
+        find /etc/apt \( -name '*.sources' -o -name 'sources.list' \) -type f | \
+            xargs -r sed -i \
+                -e "s|deb.debian.org/debian|${APT_MIRROR}/debian|g" \
+                -e "s|http://archive.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|https://archive.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|http://security.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g" \
+                -e "s|https://security.ubuntu.com/ubuntu|${APT_MIRROR}/ubuntu|g"; \
+    fi
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libssl3 \
+        libssl3t64 \
         zlib1g \
         libbrotli1 \
         libstdc++6 \
