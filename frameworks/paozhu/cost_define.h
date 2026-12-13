@@ -49,6 +49,41 @@
 #define CONST_WEBSOCKET_MAX_MESSAGE_SIZE 16777216
 #define CONST_WEBSOCKET_SPILL_THRESHOLD 2097152
 
+// WebSocket 分片消息帧数上限：防止每帧 1 字节的 continuation bomb 把 CPU/内存打满。
+// 1024 帧 × 16MB/1024 ≈ 16KB 平均 payload，远高于单帧最小开销。
+// WebSocket frames-per-message cap: guards against 1-byte continuation bombs.
+// 1024 frames × 16KB avg payload = ~16MB, well above single-frame overhead.
+#define CONST_WEBSOCKET_MAX_FRAMES_PER_MESSAGE 1024
+
+// HTTP header 条数上限（HTTP/1 和 HTTP/2 解码后共用）。
+// RFC 无硬性规定；nginx 默认 100，envoy 默认 200。128 覆盖正常 API 调用。
+// HTTP header item limit (HTTP/1 + HTTP/2 decoded list shared).
+// No hard RFC rule; nginx defaults 100, envoy 200. 128 covers normal API traffic.
+#define CONST_HTTP_HEADER_COUNT_MAX 128
+
+// HTTP Cookie 条数上限（HTTP/1 Cookie: 头内分隔 + HTTP/2 cookie header 重复）。
+// 防止 cookie-flood：16KB header 里可以塞 2000+ 小 cookie 对（每对 ~8 字节）。
+// HTTP Cookie pair limit (HTTP/1 Cookie: delimited / HTTP/2 repeated cookie headers).
+// Guards cookie-flood: 16KB header can pack 2000+ tiny cookie pairs (~8 bytes each).
+#define CONST_HTTP_COOKIE_COUNT_MAX 100
+
+// HTTP POST form 字段数上限（form-urlencoded 键值对）。
+// 防止 hashdos：32MB 总 body 上限可以塞几十万小 key，peer->post 每个 entry 约 200 字节，
+// 1024 个 ≈ 200KB，足够正常表单（含 file 字段名重复去重后）。
+// HTTP POST form field count cap (form-urlencoded key-value pairs).
+// Guards hashdos: 32MB total body can pack hundreds of thousands of tiny keys; each peer->post
+// entry ≈ 200 bytes. 1024 ≈ 200KB, enough for normal forms.
+#define CONST_HTTP_POST_FORM_COUNT_MAX 1024
+
+// HTTP multipart part 数上限。
+// 防止 multipart-flood：part 内部字段写 peer->post/peer->files，总 entry 数需要控制。
+// 64 个 part 够正常上传（每 part 一个文件 + 几个 form 字段），超了大概率是 flood。
+// HTTP multipart part count cap.
+// Guards multipart-flood: part-internal fields land in peer->post/peer->files which need
+// the total entry count bounded. 64 parts is enough for normal uploads (one file + a few
+// form fields per part); anything beyond is likely a flood.
+#define CONST_HTTP_MULTIPART_PART_COUNT_MAX 64
+
 // WebSocket 出站 permessage-deflate 压缩门槛（字节）：text/binary 载荷超过该值才压缩
 // WebSocket egress permessage-deflate minimum (bytes); only compress when text/binary payload exceeds this
 #define CONST_WEBSOCKET_DEFLATE_MIN_SIZE 256
@@ -131,34 +166,31 @@
 
 // 请求落盘临时文件（pzraw_/pzup_，见 func.h）在 temp_path 下的生命周期（秒），默认 24 小时。
 // httpwatch 每隔这么长时间扫描一次 temp_path，只删除「前缀命中框架白名单」且「修改时间超过这么长时间」的文件，
-// 因此 temp_path 下的会话文件（*_sess）、静态压缩缓存目录（statichtml）、业务文件都不会被碰到。
+// 因此 temp_path 下的会话文件（*_sess）、子目录（含压缩缓存目录 statichtml）、业务文件都不会被碰到。
 // 可用 server.conf 的 [default] temp_clean_time 覆盖。
-// Temp-file (pzraw_/pzup_) lifetime under temp_path (seconds, default 24h). httpwatch scans at this interval; only whitelisted prefixes + files older than N are removed. Session/static-compress/business files untouched. Overridable via server.conf [default] temp_clean_time.
+// Temp-file (pzraw_/pzup_) lifetime under temp_path (seconds, default 24h). httpwatch scans at this interval; only whitelisted prefixes + files older than N are removed. Session files, subdirectories (including the statichtml compression cache) and business files are untouched. Overridable via server.conf [default] temp_clean_time.
 #define CONST_HTTP_TEMP_FILE_LIVE_TIME (3600 * 24)
 
-// 静态压缩缓存的年龄上限（秒，默认 7 天）：按文件的最后写入时间算，超过才回收。
-// 命中会给大条目续期（见下面的 REFRESH_*），所以热点大缓存长期保留；其余条目
-// 写入 7 天后到期，下一次请求再重新压缩。实际删除时刻还要加上一个扫除周期
-// （httpwatch 的 temp_clean_time，默认 24 小时）。
-// httpwatch_clear_temp_files 是非递归的，永远扫不到 statichtml 子树；ETag 含 mtime，
-// 每次发版都会生成新键，没有回收就是单向增长。
-// 不加 server.conf 键：缓存是纯派生数据，删掉最多重压一次。
-// Age limit of the static compression cache (seconds, default 7d), measured from the file's
-// last-write time. Hits refresh large entries (see REFRESH_* below), so hot large caches stay
-// indefinitely; everything else expires 7 days after it was written and is recompressed on the
-// next request. Actual deletion happens at the first sweep (temp_clean_time, default 24h) after
-// that. httpwatch_clear_temp_files is non-recursive and never reaches the statichtml subtree;
-// the ETag embeds mtime so every deploy mints a new key. No server.conf key: the cache is pure
-// derived data; deleting it costs one recompress.
+// 静态文件压缩缓存（<temp_path>/statichtml 下落盘的 gzip/br 结果）的过期时间（秒），默认 7 天。
+// 回收任务 httpwatch_clear_static_cache 只删除 mtime 超过该时长的文件；被命中且源文件超过
+// CONST_HTTP_STATIC_CACHE_REFRESH_MIN_SIZE 的条目会把 mtime 续到当下，所以“热的大家伙永不老化，
+// 没人碰的小条目 7 天后收回”。
+// Stale-entry lifetime (seconds) for the on-disk compression cache under <temp_path>/statichtml
+// (default 7 days). The reaper deletes by mtime only; hot large entries refresh their mtime on hit
+// (see CONST_HTTP_STATIC_CACHE_REFRESH_*), so cold entries age out while frequently used ones survive.
 #define CONST_HTTP_STATIC_CACHE_AGE_LIMIT (3600 * 24 * 7)
 
-// 命中续期门槛：源文件 ≥ 该值才续期。压缩比高的文件缓存可能只有几 KB，
-// 但重压代价按源文件算，所以门槛用源文件长度，不用缓存文件长度。
-// Hits refresh the last-write time only for sources at least this large: a highly compressible
-// file may cache down to a few KB, while the recompression cost still follows the source size.
+// 压缩缓存命中时，只有源文件不小于该尺寸的条目才续 mtime——小文件重新压一次的代价是微秒级，
+// 不值得每次命中都配一次 utimensat；大文件才值得保持“热”驻留。
+// Refresh mtime on hit only for entries whose source is at least this large — small files are
+// cheap to recompress, so paying a metadata write per hit is not worthwhile; large files are the
+// ones worth keeping hot.
 #define CONST_HTTP_STATIC_CACHE_REFRESH_MIN_SIZE (1024 * 1024)
-// 只在条目年龄超过该值时写一次 mtime（默认半个回收周期）。
-// Write the last-write time at most once per this age (default half the collection period).
+
+// 命中条目 mtime 落后“现在”超过半个过期周期时，才把它续到当下。
+// 阈值让每次命中的写操作保持低频，同时保证续期后至少还剩半个过期周期的寿命。
+// Refresh when the entry is older than half the expiry window: the threshold keeps per-hit writes
+// rare while guaranteeing the touched entry stays alive at least half a TTL.
 #define CONST_HTTP_STATIC_CACHE_REFRESH_AGE ((CONST_HTTP_STATIC_CACHE_AGE_LIMIT) / 2)
 
 #define COOKIE_SESSION_NAME "PHPSESSID"
@@ -170,7 +202,8 @@
 // connection closes after the current response is flushed. CORS preflight counts too — it occupies
 // a request slot on the connection, it just does not run business code. The request that reaches the
 // limit is answered in full. Compile-time constant, no server.conf key.
-#define CONST_HTTP1_KEEPALIVE_MAX_REQUESTS 1000
+#define CONST_HTTP1_KEEPALIVE_MAX_REQUESTS 2048
+#define PEER_POOL_MAX_SIZE 8192
 
 // ---- HTTP/2 单连接资源上限（http2_parse.cpp）----
 // 对外承诺的单连接并发流上限（SETTINGS_MAX_CONCURRENT_STREAMS）。
@@ -188,7 +221,7 @@
 // 超过这个长度一律拒绝，避免超长值进入 header_host_process 的逐字符循环。
 // HTTP/2 host/:authority max length (same semantics as HTTP/1 Host). Reject oversize to avoid O(N) scan in header_host_process.
 #define CONST_HTTP2_HOST_MAX_SIZE 72
-
+#define H2_BATCH_MAX_SIZE 32
 // 本端 HPACK 解码动态表的字节上限。本端 SETTINGS 帧没有广告 0x01
 // SETTINGS_HEADER_TABLE_SIZE，按 RFC 9113 §6.5.2 就等于这个默认 4096；对端在头块里发
 // Dynamic Table Size Update 只能在本端上限以内调整（正常只会更小）。
@@ -318,6 +351,18 @@ constexpr bool http2_wu_stream_id_ok(unsigned long long sid, unsigned long long 
 // 一次窗口停等的总预算：到期 RST(CANCEL) 撤流，连接保留。按次重算，不是整条响应的
 // 预算；被 WU 叫醒后用剩余量重挂，小增量不续命。
 #define CONST_HTTP2_WINDOW_STALL_TIMEOUT 10
+
+// HTTP/2 控制帧链表容量上限（PING/SETTINGS/RST_STREAM/WINDOW_UPDATE 等）。
+// 正常业务每帧 < 25 字节，256 条 ≈ 4-8KB；超过说明对端在 flood。
+// HTTP/2 control frame queue capacity (PING/SETTINGS/RST_STREAM/WINDOW_UPDATE, etc).
+// Each frame is <25 bytes normally; 256 entries ≈ 4-8KB. Beyond means peer is flooding.
+#define CONST_HTTP2_CONTROL_QUEUE_MAX 256
+
+// HTTP/2 HPACK 解码后 header list 条数上限。
+// RFC 无硬性规定，主流代理（nginx/envoy）取 100-200 区间；128 足够正常 API 调用。
+// HTTP/2 HPACK-decoded header list item limit.
+// No hard RFC rule; mainstream proxies use 100-200. 128 covers normal API traffic.
+#define CONST_HTTP2_MAX_HEADER_LIST_ITEMS 128
 
 // RST_STREAM 流错误码（RFC 9113 §7）。CANCEL 表示「流被撤销」，不表示对端违反协议；
 // 本地背压/过载放弃发送时应使用它，而不是 PROTOCOL_ERROR(0x01)。
