@@ -96,7 +96,7 @@ RUN cmake -B build -S . \
     ./bin/paozhu_cli json && \
     test -f libs/types/arena_json_jsonreflect.cpp && \
     ./bin/paozhu_cli view && \
-    test -f viewsrc/include/regviewmethod.hpp && \
+    test -f viewsrc/view/techempower/fortunes.cpp && \
     cmake --build build -j"$(nproc)"
 
 FROM debian:bookworm-slim
