@@ -1312,7 +1312,7 @@
     "dir": "honig",
     "description": "A Honig server generated from an OpenAPI description, served by hyper (HTTP/1.1 and HTTP/2) with one tokio runtime and one set of listeners per core. async-db and fortunes run SQL that cornucopia generates into typed Rust, through a deadpool-postgres pool per core; fortunes renders an Askama template.",
     "repo": "https://github.com/AlphaJack/honig",
-    "type": "emerging",
+    "type": "experimental",
     "engine": "hyper",
     "mode": "standard",
     "completeness": {
@@ -1326,7 +1326,7 @@
         "dir": "honig-gateway",
         "description": "The Honig server from frameworks/honig behind stock nginx. Gateway: nginx terminates TLS with h2 (and h3 for gateway-h3) on :8443, serves /static/* from disk with the precompressed .gz sidecars, and proxies the rest to Honig on :8080 over pooled HTTP/1.1 keepalive. Production stack: nginx auth_request against the shared authsvc on every /api/* call; the server answers the API that openapi-gateway.json describes, with cache-aside in process (moka, 1 s item TTL, 30 s user TTL) over deadpool-postgres, and invalidates on writes.",
         "repo": "https://github.com/AlphaJack/honig",
-        "type": "emerging",
+        "type": "experimental",
         "engine": "hyper",
         "mode": "standard",
         "completeness": {
