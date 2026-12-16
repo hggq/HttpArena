@@ -243,6 +243,9 @@ void rotate_arrays_recursive(obj_val &v, long long k)
     }
     else if (v.is_object())
     {
+        // 新 HttpArena /json 契约: 在每个 object 每个层级（包括 root）设置 k 字段
+        // Set k on every object at every depth (added or replaced)
+        v["k"] = k;
         auto &obj = v.as_object();
         for (auto &kv : obj)
         {
@@ -261,26 +264,37 @@ void rotate_arrays_recursive(obj_val &v, long long k)
 //   GET  /json/<count>?m=<m>  → techempower: slice the static dataset by count
 //                        (pathinfos[1]), compute total = price * qty * m.
 //@urlpath(json)
-asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
+std::string arena_json(std::shared_ptr<httppeer> peer)
 {
     // ── Dispatch by path: no count segment → HttpArena round-trip ────
     if (peer->pathinfos.size() == 1)
     {
-        // Framework clears peer->json on parse failure or empty body; NIL → 400.
-        if (peer->json.is_null())
+        // Framework 不再自动 parse json，handler 自己从 raw content 解析。
+        // Framework skips json parse; handler does from raw body.
+        if (peer->rawcontent.empty())
         {
             peer->status(400);
             peer->type("application/json");
             peer->output = "{}";
-            co_return "";
+            return "";
         }
         const long long k = peer->get["k"].to_int();
 
-        rotate_arrays_recursive(peer->json, k);
+        obj_val v;
+        try { v.from_json(peer->rawcontent); }
+        catch (...)
+        {
+            peer->status(400);
+            peer->type("application/json");
+            peer->output = "{}";
+            return "";
+        }
+
+        rotate_arrays_recursive(v, k);
 
         peer->type("application/json");
-        peer->output = peer->json.to_json_uncode();
-        co_return "";
+        peer->output = v.to_json_uncode();
+        return "";
     }
 
     // ── GET (or other): techempower dataset by count from path segment ───
@@ -308,7 +322,7 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
     {
         peer->status(400);
         peer->output = "{}";
-        co_return "";
+        return "";
     }
 
     // thread-local response struct: each worker thread owns its own copy,
@@ -359,7 +373,7 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         http::json_encode(peer->output, rows, false);
     }
 
-    co_return "";
+    return "";
 }
 
 //@urlpath(null,delay/:ms)
