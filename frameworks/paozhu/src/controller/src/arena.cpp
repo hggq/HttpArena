@@ -298,7 +298,9 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         rotate_arrays_recursive(peer->json, k);
 
         peer->type("application/json");
-        peer->output = peer->json.to_json_uncode();
+        peer->output.clear();
+        peer->output.reserve(peer->rawcontent.size());
+        peer->json.to_json_uncode(peer->output);
         co_return "";
     }
 
