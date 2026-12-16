@@ -245,7 +245,7 @@ void rotate_arrays_recursive(obj_val &v, long long k)
     {
         // 新 HttpArena /json 契约: 在每个 object 每个层级（包括 root）设置 k 字段
         // Set k on every object at every depth (added or replaced)
-        v["k"] = k;
+        //v["k"] = k;
         auto &obj = v.as_object();
         for (auto &kv : obj)
         {
