@@ -400,6 +400,26 @@
       "status_4xx": 0,
       "status_5xx": 0
     },
+    "json-4096": {
+      "framework": "paozhu",
+      "language": "C++",
+      "rps": 135387,
+      "avg_latency": "30.21ms",
+      "p99_latency": "102.60ms",
+      "max_latency": "",
+      "cpu": "5967.1%",
+      "memory": "942MiB",
+      "connections": 4096,
+      "threads": 64,
+      "duration": "15s",
+      "pipeline": 1,
+      "bandwidth": "1.66GB/s",
+      "reconnects": 79479,
+      "status_2xx": 2030814,
+      "status_3xx": 0,
+      "status_4xx": 0,
+      "status_5xx": 0
+    },
     "json-comp-16384": {
       "framework": "paozhu",
       "language": "C++",
