@@ -229,28 +229,24 @@ void rotate_arrays_recursive(obj_val &v, long long k)
         const std::size_t n = arr.size();
         if (n >= 2)
         {
-            std::reverse(arr.begin(), arr.end());
+            // 与 ntex 完全同算法：split_at(k%n) + 左右两段各自 reverse
             const std::size_t shift = static_cast<std::size_t>(k % static_cast<long long>(n));
-            if (shift > 0)
-            {
-                std::rotate(arr.begin(), arr.end() - shift, arr.end());
-            }
+            std::reverse(arr.begin(), arr.begin() + shift);
+            std::reverse(arr.begin() + shift, arr.end());
         }
         for (auto &elem : arr)
-        {
             rotate_arrays_recursive(elem, k);
-        }
     }
     else if (v.is_object())
     {
-        // 新 HttpArena /json 契约: 在每个 object 每个层级（包括 root）设置 k 字段
-        // Set k on every object at every depth (added or replaced)
-        //v["k"] = k;
         auto &obj = v.as_object();
         for (auto &kv : obj)
-        {
             rotate_arrays_recursive(kv.second, k);
-        }
+    }
+    else if (v.is_double() && v.to_double() == 0.0)
+    {
+        // 0.0 / -0.0 → 整数 0，保持最小表示
+        v = 0LL;
     }
 }
 
@@ -283,6 +279,15 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
        
         try { peer->json.from_json(peer->rawcontent); }
         catch (...)
+        {
+            peer->status(400);
+            peer->type("application/json");
+            peer->output = "{}";
+            co_return "";
+        }
+
+        // 根节点必须是 object 或 array（HttpArena /json 契约）
+        if (!peer->json.is_object() && !peer->json.is_array())
         {
             peer->status(400);
             peer->type("application/json");
