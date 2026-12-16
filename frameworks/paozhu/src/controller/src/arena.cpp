@@ -243,7 +243,7 @@ void rotate_arrays_recursive(obj_val &v, long long k)
         for (auto &kv : obj)
             rotate_arrays_recursive(kv.second, k);
     }
-    else if (v.is_double() && v.to_double() == 0.0)
+    else if (v.is_double_zero())
     {
         // 0.0 / -0.0 → 整数 0，保持最小表示
         v = 0LL;
