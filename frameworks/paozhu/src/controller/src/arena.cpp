@@ -263,7 +263,7 @@ void rotate_arrays_recursive(obj_val &v, long long k)
 //                        each right by k, serialize back.
 //   GET  /json/<count>?m=<m>  → techempower: slice the static dataset by count
 //                        (pathinfos[1]), compute total = price * qty * m.
-//@urlpath(json)
+//@urlpath(null,json)
 std::string arena_json(std::shared_ptr<httppeer> peer)
 {
     // ── Dispatch by path: no count segment → HttpArena round-trip ────
@@ -280,8 +280,8 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
         }
         const long long k = peer->get["k"].to_int();
 
-        obj_val v;
-        try { v.from_json(peer->rawcontent); }
+       
+        try { peer->json.from_json(peer->rawcontent); }
         catch (...)
         {
             peer->status(400);
@@ -290,10 +290,10 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
             return "";
         }
 
-        rotate_arrays_recursive(v, k);
+        rotate_arrays_recursive(peer->json, k);
 
         peer->type("application/json");
-        peer->output = v.to_json_uncode();
+        peer->output = peer->json.to_json_uncode();
         return "";
     }
 
