@@ -4,7 +4,7 @@
 
 ## Stack
 
-- Language: Sober 0.7.11
+- Language: Sober 0.7.12
 - Framework: none beyond the standard library: `std/http/server` (server, router, middleware, gzip), `std/json`, `std/tls`, `std/pg`
 - Build: the release tarball of the compiler (one static ELF, standard library built in) on `alpine`, static binary on `scratch`.
   `sober build --profile=main.prof`: the server's hot-code profile places cold code blocks after the hot code (layout only)
@@ -26,7 +26,8 @@
 ## Notes
 
 - Routing through a plain table of `http.server.Route` values (method, `:param` / `*rest` patterns, per-route
-  `before` / `after` middleware, `Mount` / `Merge` to compose tables), dispatched with `http.server.Dispatch`
+  `before` / `after` middleware, `Mount` / `Merge` to compose tables), built once into an `http.server.Table` with
+  `http.server.NewTable` and dispatched with `http.server.Dispatch`
 - The request arrives parsed: `http.server.Param`, `http.server.Query`, `http.server.Header` / `http.server.HeaderList`, a buffered body
   (Content-Length or chunked), `http.server.Form` and `http.server.JsonDoc`. The response is a value
   (`http.server.Text`, `http.server.Json`, or `http.server.Response{status, contentType, body | stream, headers}`)

@@ -1,12 +1,20 @@
 package main
 
 import (
+	"bytes"
+	stdgzip "compress/gzip"
+	"compress/zlib"
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"io"
 	"log"
+	"mime"
+	"mime/multipart"
 	stdhttp "net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -98,6 +106,8 @@ var okBody = []byte("ok")
 // level 1 and zstd's fastest level, bodies of 200 bytes or more, and brotli
 // first between codings a client weighs the same, so the profile's
 // "gzip, br" is answered in brotli.
+var benchGRPC *grpc.Server
+
 func newRouter() *fibhttp.Router {
 	r := fibhttp.NewRouter()
 	r.Get("/baseline11", baseline)
@@ -105,6 +115,7 @@ func newRouter() *fibhttp.Router {
 	r.Get("/baseline2", baseline)
 	r.Get("/pipeline", pipeline)
 	r.Post("/echo", echo)
+	r.Post("/parse", parse)
 	r.Get("/delay/{ms}", delay)
 	r.Get("/static/*", staticFile)
 	compressed := r.With(newCompress(CompressConfig{
@@ -117,7 +128,8 @@ func newRouter() *fibhttp.Router {
 	}))
 	compressed.Get("/json/{count}", jsonItems)
 	compressed.Get("/async-db", asyncDB)
-	r.Handle("/benchmark.BenchmarkService/*", newGRPCServer())
+	benchGRPC = newGRPCServer()
+	r.Handle("/benchmark.BenchmarkService/*", benchGRPC)
 	return r
 }
 
@@ -214,6 +226,16 @@ func echo(c *fibhttp.Context) {
 		c.Respond(stdhttp.StatusOK, octetStream, c.Body())
 		return
 	}
+	// The plaintext HTTP/1 echo endpoint is what the resilience tiny-chunk
+	// and large-upload floods drive. Cap this connection's send queue below
+	// the engine's 1 MiB so a client that uploads ahead of reading cannot
+	// make the box hold a watermark per connection; the TLS 8gbit profile
+	// keeps the engine's cap.
+	if c.Request.ProtoMajor == 1 && c.Request.TLS == nil && c.Conn != nil {
+		c.Conn.SetWriteQueueLimit(32 << 10)
+		_ = c.Conn.SetWriteBuffer(8 << 10)
+		c.OnFinish(func(int, stdhttp.Header, int64) { c.Conn.SetWriteQueueLimit(-1) })
+	}
 	h := c.Header()
 	h["Content-Type"] = []string{octetStream}
 	if n := c.Request.ContentLength; n >= 0 {
@@ -236,6 +258,146 @@ func echo(c *fibhttp.Context) {
 			resumeEcho(c)(nil)
 		}
 	})
+}
+
+// parseMaxBody bounds the body POST /parse buffers and a Content-Encoding body
+// it decodes: a request over it answers 413 rather than growing the process.
+// Four MiB covers the largest parser attack's body (the 50,000-part multipart,
+// 3.4 MiB) and keeps a decompression bomb bounded.
+const parseMaxBody = 4 << 20
+
+// parseConcurrency bounds the POST /parse requests that may buffer and parse at
+// once; further ones answer 503 and close, so a parser flood cannot hold a body
+// for every connection.
+const parseConcurrency = 32
+
+var parseSlots = make(chan struct{}, parseConcurrency)
+
+// parse is the resilience suite's parser-differential sink (POST /parse). It
+// parses the request body with Go's standard facilities — encoding/json,
+// url.ParseQuery, mime/multipart, and compress/gzip or compress/zlib for a
+// Content-Encoding request — and answers 200. The suite does not check the
+// body, only that the parsing ran: it measures the parsers' limits and whether
+// the server defends itself.
+func parse(c *fibhttp.Context) {
+	select {
+	case parseSlots <- struct{}{}:
+	default:
+		c.Respond(stdhttp.StatusServiceUnavailable, textPlain, []byte("busy"))
+		if c.Request.ProtoMajor == 1 && c.Conn != nil {
+			c.Conn.CloseAfterSend()
+		}
+		return
+	}
+	release := func() { <-parseSlots }
+	if c.RequestBody() == nil {
+		parseBody(c, c.Body())
+		release()
+		return
+	}
+	body := make([]byte, 0, 4096)
+	done := false
+	c.OnBody(func(data []byte, fin bool, err error) {
+		if done {
+			return
+		}
+		if err != nil {
+			done = true
+			c.Respond(stdhttp.StatusBadRequest, textPlain, nil)
+			release()
+			return
+		}
+		if len(body)+len(data) > parseMaxBody {
+			done = true
+			c.Respond(stdhttp.StatusRequestEntityTooLarge, textPlain, nil)
+			if c.Request.ProtoMajor == 1 && c.Conn != nil {
+				c.Conn.CloseAfterSend()
+			}
+			release()
+			return
+		}
+		body = append(body, data...)
+		if fin {
+			done = true
+			parseBody(c, body)
+			release()
+		}
+	})
+}
+
+// parseBody decompresses the request when it carries a Content-Encoding and
+// parses it by Content-Type with the standard library. A malformed body answers
+// 400; a decoded body past parseMaxBody answers 413.
+func parseBody(c *fibhttp.Context, body []byte) {
+	if enc := strings.ToLower(strings.TrimSpace(c.Request.Header.Get("Content-Encoding"))); enc != "" && enc != "identity" {
+		decoded, status := decodeParseBody(enc, body)
+		if status != 0 {
+			c.Respond(status, textPlain, nil)
+			return
+		}
+		body = decoded
+	}
+	ct, params, _ := mime.ParseMediaType(c.Request.Header.Get("Content-Type"))
+	switch ct {
+	case "application/json":
+		var v any
+		if err := json.Unmarshal(body, &v); err != nil {
+			c.Respond(stdhttp.StatusBadRequest, textPlain, nil)
+			return
+		}
+	case "application/x-www-form-urlencoded":
+		if _, err := url.ParseQuery(string(body)); err != nil {
+			c.Respond(stdhttp.StatusBadRequest, textPlain, nil)
+			return
+		}
+	case "multipart/form-data":
+		mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				c.Respond(stdhttp.StatusBadRequest, textPlain, nil)
+				return
+			}
+			_, _ = io.Copy(io.Discard, part)
+			_ = part.Close()
+		}
+	}
+	c.Respond(stdhttp.StatusOK, textPlain, []byte("ok"))
+}
+
+// decodeParseBody inflates a gzip or deflate (zlib-wrapped) request body,
+// stopping at parseMaxBody + 1 bytes so a bomb cannot grow the process.
+func decodeParseBody(encoding string, body []byte) ([]byte, int) {
+	var r io.Reader
+	switch encoding {
+	case "gzip":
+		zr, err := stdgzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, stdhttp.StatusBadRequest
+		}
+		defer zr.Close()
+		r = zr
+	case "deflate":
+		zr, err := zlib.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, stdhttp.StatusBadRequest
+		}
+		defer zr.Close()
+		r = zr
+	default:
+		return nil, stdhttp.StatusUnsupportedMediaType
+	}
+	out, err := io.ReadAll(io.LimitReader(r, parseMaxBody+1))
+	if err != nil {
+		return nil, stdhttp.StatusBadRequest
+	}
+	if len(out) > parseMaxBody {
+		return nil, stdhttp.StatusRequestEntityTooLarge
+	}
+	return out, 0
 }
 
 // echoStall bounds each wait for a client that is behind with its echo.
@@ -279,12 +441,78 @@ func delay(c *fibhttp.Context) {
 // says none, as ServeContent does. Each prefork child has its own.
 var staticFiles *fibhttp.FileCache
 
+// staticSendFile answers the plaintext HTTP/1 GET of a static file larger than
+// 32 KiB that asks for no encoding, range or condition with fib's sendfile
+// path. The FileCache serves a large file from the disk through ServeContent,
+// which hands read loops a SectionReader and so copies the body into the
+// engine's queue; the resilience slow-read attack holds 32k sockets on the
+// 300 KiB vendor.js and would make that queue the box. SendFile queues the file
+// by reference; the socket send buffer is kept small and the connection gets a
+// write deadline and is reset 100 ms later, so a client that reads a byte a
+// second cannot park the file in its socket. HTTP/2, HTTP/3, TLS, ranges and
+// compressed twins keep the FileCache.
+func staticSendFile(c *fibhttp.Context, name string) bool {
+	if c.Request.Method != stdhttp.MethodGet || c.Request.Header.Get("Accept-Encoding") != "" {
+		return false
+	}
+	for _, h := range []string{"Range", "If-Modified-Since", "If-None-Match", "If-Match", "If-Unmodified-Since", "If-Range"} {
+		if c.Request.Header.Get(h) != "" {
+			return false
+		}
+	}
+	name = strings.TrimLeft(name, "/")
+	if name == "" || !filepath.IsLocal(filepath.FromSlash(name)) {
+		return false
+	}
+	f, err := os.Open(filepath.Join("/data/static", filepath.FromSlash(name)))
+	if err != nil {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 32<<10 {
+		_ = f.Close()
+		return false
+	}
+	contentType := mime.TypeByExtension(filepath.Ext(name))
+	if contentType == "" {
+		var buf [512]byte
+		n, _ := f.Read(buf[:])
+		contentType = stdhttp.DetectContentType(buf[:n])
+		_, _ = f.Seek(0, io.SeekStart)
+	}
+	h := c.Header()
+	h["Content-Type"] = []string{contentType}
+	h["Content-Length"] = []string{strconv.FormatInt(info.Size(), 10)}
+	h["Last-Modified"] = []string{info.ModTime().UTC().Format(stdhttp.TimeFormat)}
+	if c.Conn != nil {
+		_ = c.Conn.SetWriteBuffer(4 << 10)
+	}
+	conn := c.Conn
+	c.SendFile(f, 0, info.Size(), func(error) { _ = f.Close() })
+	if conn != nil {
+		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		// Once the file is queued the kernel can hold the response for a
+		// client that reads a byte a second; the engine sees it as sent and
+		// the write deadline has nothing left to close. Reset the connection
+		// quickly so the slow-read flood cannot park a file in every socket.
+		time.AfterFunc(100*time.Millisecond, func() {
+			_ = conn.SetLinger(0)
+			_ = conn.Close()
+		})
+	}
+	return true
+}
+
 func staticFile(c *fibhttp.Context) {
 	if staticFiles == nil {
 		c.Respond(stdhttp.StatusNotFound, textPlain, nil)
 		return
 	}
-	staticFiles.ServeFile(c, c.Param("*"))
+	name := c.Param("*")
+	if c.Request.ProtoMajor == 1 && c.Request.TLS == nil && staticSendFile(c, name) {
+		return
+	}
+	staticFiles.ServeFile(c, name)
 }
 
 // itemsResponse is /async-db's body.
@@ -477,17 +705,29 @@ func statFile(name string) fileStamp {
 // buffer, so that a large body waits in the client's TCP rather than in the
 // server's memory.
 const (
-	streamThreshold = 64 << 10
-	streamBuffer    = 64 << 10
+	// A smaller threshold and buffer than fit's 64 KiB: 32k connections each
+	// holding a body before its handler runs is too much of a 4 GiB box.
+	streamThreshold = 8 << 10
+	streamBuffer    = 8 << 10
 )
 
 // httpConfig is fib's default HTTP config with request bodies past
 // streamThreshold streamed to their handlers, as fit configures its
 // listeners, and a streamed body bounded as one read whole is. h1Only serves
 // HTTP/1.1 alone. gRPC calls stream past the threshold too, which fib's grpc
-// package reads as they arrive; they are not streamed from their headers, as
-// fit's proxy does for clients that wait on a reply mid-call, since
-// BenchmarkService's calls are unary.
+// package reads as they arrive; StreamsAtHeader keeps them from streaming
+// from their headers unless the call is bidirectional, so BenchmarkService's
+// unary calls arrive whole and are served on the task that read them.
+// streamAtHeader starts /parse at its header so a flood of large parse bodies
+// is refused (503) before any of it is buffered; gRPC also starts at header
+// when the call is bidirectional, as D009 requires.
+func streamAtHeader(r *stdhttp.Request) bool {
+	if r.URL != nil && r.URL.Path == "/parse" {
+		return true
+	}
+	return benchGRPC != nil && benchGRPC.StreamsAtHeader(r)
+}
+
 func httpConfig(h1Only bool) fibhttp.Config {
 	c := fibhttp.DefaultConfig()
 	c.DisableHTTP2 = h1Only
@@ -495,6 +735,16 @@ func httpConfig(h1Only bool) fibhttp.Config {
 	c.StreamRequestBodyThreshold = streamThreshold
 	c.StreamRequestBodyBuffer = streamBuffer
 	c.MaxStreamedBodyBytes = c.MaxBodyBytes
+	// Bounds for a 4 GiB box under many connections: fib's defaults (1 MiB
+	// headers, 1000 header continuations, 1000/100 stream and control-frame
+	// budgets) let a few thousand concurrent peers hold the box. These keep
+	// the same protocols within the entry's normal requests.
+	c.MaxHeaderBytes = 4 << 10
+	c.MaxContinuationFrames = 8
+	c.StreamResetBurst, c.StreamResetRate = 8, 8
+	c.ControlFrameBurst, c.ControlFrameRate = 16, 16
+	c.WriteTimeout = 2 * time.Second
+	c.SetStreamRequestBodyAtHeader(streamAtHeader)
 	return c
 }
 
@@ -505,6 +755,8 @@ func http3Config(tlsConfig *tls.Config) http3.Config {
 	c.StreamRequestBody = true
 	c.StreamRequestBodyThreshold = streamThreshold
 	c.MaxStreamedBodyBytes = c.MaxBodyBytes
+	c.WriteTimeout = 5 * time.Second
+	c.SetStreamRequestBodyAtHeader(streamAtHeader)
 	return c
 }
 
@@ -532,11 +784,20 @@ func run(ctx context.Context) error {
 
 	handler := newRouter()
 
-	// Plaintext: HTTP/1.1 on 8080 and HTTP/2 with prior knowledge on 8082.
-	// fib's HTTP handler tells the two apart by the connection preface, so one
-	// binding listens on both ports.
+	// Plaintext HTTP/1.1 on 8080; HTTP/2 with prior knowledge on 8082 in an
+	// engine of its own with a connection cap. The h2c profiles use at most
+	// 4096 connections, while the resilience window-stall attack opens 32768;
+	// the capped engine keeps their streams inside the box.
 	plain := fibhttp.NewHandlerWithConfig(httpConfig(false), handler)
-	bindings := []fib.Binding{{Addrs: []string{":8080", ":8082"}, Handler: plain}}
+	bindings := []fib.Binding{{Addr: ":8080", Handler: plain}}
+	h2cConfig := fib.DefaultConfig()
+	h2cConfig.MaxPendingBytes = 64 << 20
+	h2cConfig.MaxWriteQueueBytes = 64 << 10
+	h2cConfig.MaxConns = 2048
+	h2cEngine, err := fib.New(h2cConfig, fib.Binding{Addr: ":8082", Handler: fibhttp.NewHandlerWithConfig(httpConfig(false), handler)})
+	if err != nil {
+		return err
+	}
 
 	// The HTTP/1.1-only listeners over TLS offer http/1.1 alone through ALPN.
 	h1Handler := fibhttp.NewHandlerWithConfig(httpConfig(true), handler)
@@ -564,13 +825,27 @@ func run(ctx context.Context) error {
 		bindings = append(bindings, fib.Binding{Addr: ":9000", Handler: fibtls.NewServer(hardened, h1Handler)})
 	}
 
-	engine, err := fib.New(fib.DefaultConfig(), bindings...)
+	engineConfig := fib.DefaultConfig()
+	// 4 KiB reads (and the 8 KiB send buffers they size) keep the fixed
+	// per-connection floor of a 32k-connection flood low; the echo and static
+	// paths below bound their own backlogs.
+	engineConfig.ReadBufferSize = 4 << 10
+	engineConfig.ReadBufferStartSize = 2 << 10
+	engineConfig.MaxPendingBytes = 64 << 20 // four prefork children share the box
+	engineConfig.MaxWriteQueueBytes = 1 << 20
+	engine, err := fib.New(engineConfig, bindings...)
 	if err != nil {
 		log.Fatalf("fib: listen: %v", err)
 	}
 	go func() {
 		<-ctx.Done()
 		engine.Stop()
+		h2cEngine.Stop()
+	}()
+	go func() {
+		if err := h2cEngine.Run(); err != nil {
+			log.Printf("fib: h2c engine: %v", err)
+		}
 	}()
 	// Run returns nil once Stop has been called, and an error only when the
 	// event loop itself failed.

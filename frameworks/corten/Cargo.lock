@@ -71,12 +71,12 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "corten-macros"
 version = "0.3.0"
-source = "git+https://github.com/corten-run/corten?rev=c6d973c068e00fa4c021c0942174135bbf82a586#c6d973c068e00fa4c021c0942174135bbf82a586"
+source = "git+https://github.com/corten-run/corten?rev=282ab54baae279928565e5feba48da5655f1b5d2#282ab54baae279928565e5feba48da5655f1b5d2"
 
 [[package]]
 name = "corten-run"
 version = "0.3.0"
-source = "git+https://github.com/corten-run/corten?rev=c6d973c068e00fa4c021c0942174135bbf82a586#c6d973c068e00fa4c021c0942174135bbf82a586"
+source = "git+https://github.com/corten-run/corten?rev=282ab54baae279928565e5feba48da5655f1b5d2#282ab54baae279928565e5feba48da5655f1b5d2"
 dependencies = [
  "brotli",
  "bytes",

@@ -9,10 +9,10 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release --lo
     && cargo clean --release -p httparena-honig && rm src/main.rs
 COPY src ./src
 COPY askama.toml ./
-COPY templates ./templates
+COPY spec/fortunes.html ./spec/
 RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 COPY --from=build /app/target/release/httparena-honig /server
-EXPOSE 8080 8081
+EXPOSE 8080 8081 8082 8443
 CMD ["/server"]

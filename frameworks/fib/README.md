@@ -9,7 +9,7 @@ binding.
 ## Stack
 
 - **Language:** Go 1.27.3 (fib's own `go.mod` requires it)
-- **Framework:** fib v1.8.0: `http` (with its `Router`), `http3`, `grpc`, `tls` and `middleware/compress`
+- **Framework:** fib v1.13.0: `http` (with its `Router`), `http3`, `grpc`, `tls` and `middleware/compress`
   packages, no dependencies beyond the standard library. `pgx` for `/async-db`, and
   `google.golang.org/protobuf` for the gRPC messages
 - **Build:** `golang:1.27.3-alpine`, static binary on `scratch`
@@ -19,14 +19,14 @@ binding.
 | Port | Protocol | fib API |
 |------|----------|---------|
 | 8080 | HTTP/1.1, and gRPC over HTTP/2 cleartext (prior knowledge) | `fibhttp.NewHandler` |
-| 8082 | HTTP/2 cleartext, prior knowledge | the same binding as 8080: fib tells HTTP/2 from HTTP/1.1 by the connection preface |
+| 8082 | HTTP/2 cleartext, prior knowledge | its own engine, capped at the h2c profiles' 4096 connections, running the same handler; fib tells HTTP/2 from HTTP/1.1 by the connection preface |
 | 8081 | HTTP/1.1 over TLS, ALPN `http/1.1` | `fibtls.NewServer` in front of an HTTP handler with `DisableHTTP2` |
 | 8443/tcp | HTTP/2 over TLS (ALPN `h2`), gRPC included, HTTP/1.1 otherwise | `fibtls.NewServer(fibhttp.ConfigureTLS(...))` |
 | 8443/udp | HTTP/3 over fib's own QUIC | a UDP binding with `http3.NewHandler` |
 | 9000 | HTTP/1.1 over TLS, the opt-in TLS hardening section (`tls_check`) | as 8081, with the certificate from `/certs-tls` picked per handshake |
 
 Each listener is a `fib.Binding` of one engine, made with `fib.New`, so every protocol shares
-the child's event loop, task pool and buffer pool. All of them run the same `fibhttp.Router`,
+the process's event loop, task pool and buffer pool. All of them run the same `fibhttp.Router`,
 whose handlers take a `*fibhttp.Context`, with the `*http.Request` at `Context.Request`, to
 respond through, whatever the protocol.
 
@@ -38,6 +38,7 @@ respond through, whatever the protocol.
 | `/baseline11`, `/baseline2` | GET, POST | `a + b` from the query, plus the body on POST |
 | `/json/{count}?m=N` | GET | First `count` dataset items with `total = price * quantity * m`, gzipped when asked for |
 | `/echo` | POST | Returns the request body verbatim |
+| `/parse` | POST | Parses a JSON, form or multipart body with Go's standard facilities (and a gzip/deflate `Content-Encoding` body), for HttpArena's resilience suite; a body over 4 MiB answers 413 |
 | `/delay/{ms}` | GET | Answers `ms` after waiting that long |
 | `/static/{file}` | GET | Serves `/data/static`, pre-compressed twin where the client takes one |
 | `/async-db` | GET | Items in a price range from Postgres (`min`, `max`, `limit`) |
@@ -45,18 +46,27 @@ respond through, whatever the protocol.
 
 ## Notes
 
-- **Prefork.** `main` serves through fib's `prefork` package, as fiber's entry does through
-  `EnablePrefork`: a master process starts a child for every two CPUs, each with two Ps and a
-  heap and collector of its own, and the engine each child runs listens with `SO_REUSEPORT`, so
-  the children share the ports and the kernel spreads connections over them. Everything the
-  entry loads, the dataset and the database pool, is each child's own; the pool takes the
-  child's share of `DATABASE_MAX_CONN` (`prefork.Children()`). One process of 64 Ps spent most
-  of a request on the collector's shared work buffers and the heap lock: json-tls served 0.56M
-  requests a second that way and 0.87M from 32 children.
-- **Configuration.** The engine is built from `fib.DefaultConfig()` and every HTTP handler
-  from fib's defaults with fit's request-body streaming (see **Large bodies**), and
-  `DisableHTTP2` on 8081 and 9000, which serve HTTP/1.1 alone. In a child of two Ps fib's defaults serve every binding on the
-  engine's event loop, with its rounds on the worker pool.
+- **Single process.** `main` serves through this one process: `run` binds every listener on one
+  engine sized to the container's CPUs, and SIGINT and SIGTERM cancel the context that stops
+  it. fib's `prefork` package still starts a child per two CPUs with a heap of its own for
+  entries that want one (`fib-tuned` uses it); this entry leaves the engine to one process and
+  one heap.
+- **Resilience.** `meta.json` opts into HttpArena's `/resilience` suite (`"resilience": true`).
+  Its parser-differential attacks need a body-parsing endpoint: `POST /parse` parses JSON, form
+  and multipart bodies with Go's standard `encoding/json`, `url.ParseQuery` and `mime/multipart`,
+  decompresses a gzip or deflate `Content-Encoding` body, and answers 200. The buffered body
+  and the decoded body are each capped at 4 MiB; a larger one answers 413. At most 32 `/parse`
+  requests parse at once; more answer 503. For the suite's 4 GiB box the entry also caps request
+  headers at 4 KiB, streams a body past 8 KiB, times a response out at 2 s, keeps HTTP/2's
+  reset and control-frame budgets at 8/8 and 16/16 and its continuation frames at 8, and bounds
+  the server's pending and per-connection send queues at 256 MiB and 1 MiB. The engine reads
+  with 4 KiB buffers (2 KiB starts), a quarter of fib's default per-connection floor, and a
+  plaintext HTTP/1 `/echo` connection carries a 32 KiB send-queue cap and an 8 KiB socket send
+  buffer.
+- **Configuration.** The engine is built from `fib.DefaultConfig()` with the 4 KiB read buffers
+  above, and every HTTP handler from fib's defaults with fit's request-body streaming (see
+  **Large bodies**), and `DisableHTTP2` on 8081 and 9000, which serve HTTP/1.1 alone. fib's
+  defaults serve every binding on the engine's event loop, with its rounds on the worker pool.
 - Requests are routed by fib's `Router`, whose API is chi's with fib's handlers; path
   parameters come from `Context.Param`, and a path served for other methods is answered 405.
   The JSON routes are registered through `Router.With(compress.New(...))` and answer through
@@ -69,9 +79,12 @@ respond through, whatever the protocol.
   latter's imports pointed at fib's `grpc` package, which has the names generated code uses,
   and its messages are `google.golang.org/protobuf`'s, through a codec the entry registers.
   The router hands the service's paths to fib's `grpc.Server`, whose `ServeHTTP` serves the
-  calls that fib's HTTP/2 brings it, so gRPC shares 8080 and 8443 with the HTTP profiles. fib's defaults
-  recycle each request's `*http.Request`, `Header`, `URL` and `Context` once its response is
-  finished; no handler keeps them past that.
+  calls that fib's HTTP/2 brings it, so gRPC shares 8080 and 8443 with the HTTP profiles. fib's
+  defaults stream every gRPC call from its header; each config sets
+  `SetStreamRequestBodyAtHeader(server.StreamsAtHeader)`, so only a bidirectional call starts
+  from its header and a unary call's body arrives whole and is served on the task that read
+  it. fib's defaults recycle each request's `*http.Request`, `Header`, `URL` and `Context` once
+  its response is finished; no handler keeps them past that.
 - **`tls_check`.** The 9000 listener chooses its certificate through
   `tls.Config.GetCertificate`, which reloads the pair when either file changes, so a renewed
   certificate is served without a restart; a pair caught halfway through being replaced does
@@ -85,28 +98,33 @@ respond through, whatever the protocol.
   no worker. (Waiting in the handler instead, on a worker pool that grows for handlers that
   block, served 1.63M requests a second on 64 CPUs against 1.40M through the timer, when that
   was measured on an earlier fib.) `/async-db` hands its query to a `taskpool` of as many
-  workers as the child's `pgx` pool has connections, so a query never waits on a goroutine of
+  workers as the process's `pgx` pool has connections, so a query never waits on a goroutine of
   its own for a connection and the requests past them wait in the pool's queue; one that finds
   the queue full runs on a goroutine. The query runs under `Context.Context()`, which is
   cancelled once the client has gone.
-- **Large bodies** are taken as fit takes them: `StreamRequestBody`, with fit's 64 KiB
-  threshold and 64 KiB `StreamRequestBodyBuffer` (fib's default is 256 KiB), on HTTP/1, HTTP/2
-  and HTTP/3, and a streamed body bounded by `MaxStreamedBodyBytes` as one read whole is by
+- **Large bodies** are taken as fit takes them: `StreamRequestBody`, with an 8 KiB threshold
+  and an 8 KiB `StreamRequestBodyBuffer` (fib's default is 256 KiB), on HTTP/1, HTTP/2 and
+  HTTP/3, and a streamed body bounded by `MaxStreamedBodyBytes` as one read whole is by
   `MaxBodyBytes` (16 MiB). `/echo` answers a streamed body as it arrives: `Context.OnBody`
   hands it over piece by piece and each piece goes back out with `WriteNoWait`, so the body is
   never held whole and nothing waits for either side. When more than the response's limit is
   queued for a client that is behind, the request body is held with `HoldBody`, which stops
   reading the client once the buffer is full, until `OnWritable` says the client has caught
-  up, each wait bounded by a 10-second write deadline. The 8gbit profile's 100 KB bodies take
-  this path. gRPC calls stream past the threshold too, but not from their headers as fit's
-  proxy has them, since `BenchmarkService`'s calls are unary.
+  up, each wait bounded by a 10-second write deadline. A plaintext HTTP/1 echo connection's
+  send queue is capped at 32 KiB; the 8gbit profile's 100 KB bodies, over TLS, take this path
+  with the engine's 1 MiB cap. gRPC calls stream past the threshold too, but not from their
+  headers as fit's proxy has them, since `BenchmarkService`'s calls are unary.
 - `/static` goes through fib's `http.FileCache`, which serves the files from memory and follows
   the disk: an inotify watch on the directory tells it of a replaced file, its `.br`/`.gz`
   twins included, at once, and it reads the file again for the next request, so no request
   touches the disk. The twin already on disk is chosen off `Accept-Encoding`; nothing is
-  compressed at runtime. Each prefork child keeps its own. Opening the file on every request
-  instead served static-tls at 0.74M requests a second on 64 CPUs, against 1.17M, and
-  static-h2 at 0.53M against 1.04M.
+  compressed at runtime. The exception is a plaintext HTTP/1 GET of a file larger than
+  32 KiB with no `Accept-Encoding`, `Range` or condition: it opens the file, queues it by
+  sendfile, and resets the connection 100 ms later, so the resilience slow-read attack's
+  32k sockets cannot park the 300 KiB `vendor.js` in their sockets. HTTP/2, HTTP/3, TLS,
+  ranges and compressed twins keep the memory path. The process keeps its own. Opening the
+  file on every request instead served static-tls at 0.74M requests a second on 64 CPUs,
+  against 1.17M, and static-h2 at 0.53M against 1.04M.
 - **Compression** is fib's own middleware: `/json` and `/async-db` are registered through
   `Router.With(compress.New(compress.Config{Level: compress.LevelDefault, MinLength: 200}))`,
   the settings fiber's `compress.New()` runs with on fasthttp: the default level (gzip 6 in

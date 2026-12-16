@@ -3,6 +3,7 @@
 # listener (entrypoint.sh starts four):
 #
 #   server plain PORT WORKERS             HTTP/1.1, h2c by prior knowledge, /ws
+#   server h2c PORT WORKERS               HTTP/2 alone, by prior knowledge
 #   server tls PORT WORKERS CERT KEY      TLS 1.3, ALPN http/1.1 only
 #   server h2 PORT WORKERS CERT KEY       TLS 1.3, ALPN h2 (then http/1.1),
 #                                         and HTTP/3 on the same UDP port
@@ -15,13 +16,14 @@
 #
 # The entry's README lists the endpoints.
 
+from std.bit import byte_swap
 from std.ffi import _Global, c_int, external_call
 from std.memory import dealloc, Layout, ThinAllocation
 from std.memory.alloc import unsafe_alloc
 from std.os import abort, getenv, setenv
 from std.sys import argv
 
-from mojo_http.api import from_json
+from mojo_http.api import JsonDocument, from_json
 from mojo_http.api.json import Flatten, RawJson, parse_int, send_json, to_json
 from mojo_http.http.buffer import ByteBuf
 from mojo_http.cache import MemoryCache
@@ -53,6 +55,28 @@ def echo_body(req: Request, res: Response):
     """POST /echo: the body back, byte for byte."""
     res.header("Content-Type", "application/octet-stream")
     res.write_bytes(req.body_bytes())
+
+
+def spec(req: Request, res: Response):
+    """GET and HEAD /spec, for HttpArena's compliance suites: a fixed body
+    (h2spec's flow-control test wants five bytes or more)."""
+    res.header("Content-Type", "text/plain")
+    res.text("spec ok")
+
+
+def spec_options(req: Request, res: Response):
+    """OPTIONS /spec: the route's methods. A body sent with it has been read."""
+    res.header("Allow", "GET, HEAD, POST, OPTIONS")
+
+
+def spec_headers(req: Request, res: Response):
+    """GET and POST /spec/headers: the request's fields as the server holds
+    them, a line each."""
+    var lines = String()
+    for i in range(req.header_count()):
+        lines += String(req.header_name(i), ": ", req.header_value(i), "\n")
+    res.header("Content-Type", "text/plain")
+    res.text(lines)
 
 
 @fieldwise_init
@@ -102,6 +126,28 @@ def _load_dataset() -> List[Item]:
 
 
 comptime _DATASET = _Global["httparena.dataset", _load_dataset]
+
+
+def json_arrays(req: Request, res: Response):
+    """POST /json?k=...: reorder every array in the submitted document."""
+    if req.body_len() > 1024 * 1024:
+        res.status(413)
+        return
+    var k = req.query_int("k", -1)
+    if k < 0 or k > 999999999:
+        res.status(400)
+        return
+    try:
+        var doc = JsonDocument(req.body(), max_depth=32)
+        if not doc.is_object() and not doc.is_array():
+            res.status(400)
+            return
+        for i in range(doc.array_count()):
+            doc.reverse_array(i)
+            doc.rotate_array(i, k)
+        send_json(res, doc)
+    except:
+        res.status(400)
 
 
 def json_items(req: Request, res: Response):
@@ -340,9 +386,24 @@ def _fortunes_addr() -> Int:
 
 
 @always_inline
+def _word(addr: Int) -> UInt64:
+    """Eight bytes as a number whose order is theirs."""
+    return byte_swap(Pointer[UInt64, ImmUntrackedOrigin](unsafe_from_address=addr)[])
+
+
+@always_inline
 def _by_message(a: Fortune, b: Fortune) -> Bool:
-    """Byte for byte, as the page wants them."""
-    var r = external_call["memcmp", c_int](a.message.addr, b.message.addr, min(a.message.len, b.message.len))
+    """Byte for byte, as the page wants them: eight at a time while both
+    have eight (most pairs differ in the first sixteen), then the rest."""
+    var n = min(a.message.len, b.message.len)
+    var i = 0
+    while i + 8 <= n:
+        var x = _word(a.message.addr + i)
+        var y = _word(b.message.addr + i)
+        if x != y:
+            return x < y
+        i += 8
+    var r = external_call["memcmp", c_int](a.message.addr + i, b.message.addr + i, n - i)
     return r < 0 or (r == 0 and a.message.len < b.message.len)
 
 
@@ -857,7 +918,13 @@ def main() raises:
     router.get("/baseline2", baseline)
     router.get("/pipeline", pipeline)
     router.get("/json/:count", json_items)
+    router.post("/json", json_arrays)
     router.post("/echo", echo_body)
+    router.get("/spec", spec)
+    router.post("/spec", echo_body)
+    router.route("OPTIONS", "/spec", spec_options)
+    router.get("/spec/headers", spec_headers)
+    router.post("/spec/headers", spec_headers)
     router.get[delay]("/delay/:ms")
     router.get[async_db]("/async-db")
     router.get[fortunes]("/fortunes")
@@ -887,7 +954,8 @@ def main() raises:
         config.h3 = True
         serve_tls(front^, "0.0.0.0", port, _read_file(args[4]), _read_file(args[5]), workers=workers, config=config)
         return
-    if mode == "plain":
+    if mode == "plain" or mode == "h2c":
+        config.h1 = mode == "plain"  # 8082 is the h2c profiles' port: HTTP/2 alone, as 8081 is HTTP/1.1 alone
         serve(app^, "0.0.0.0", port, workers=workers, config=config)
         return
     config.h2 = mode == "h2"

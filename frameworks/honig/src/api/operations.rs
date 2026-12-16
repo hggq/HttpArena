@@ -7,8 +7,8 @@
 pub(crate) enum Operation {
     BaselineGet,
     BaselinePost,
-    PipelineGet,
     DelayGet,
+    JsonPost,
     JsonGet,
     EchoPost,
     StaticGet,
@@ -22,6 +22,7 @@ pub(crate) enum Operation {
     SpecHead,
     SpecHeadersGet,
     SpecHeadersPost,
+    ParsePost,
     GrpcGetSum,
 }
 /// Returns `a + b` as plain text with `Content-Type: text/plain` (a `charset` suffix is allowed).
@@ -38,7 +39,10 @@ pub(crate) enum Operation {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/baseline/implementation/>)
 pub(crate) mod baseline_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, body_response, from_text,
+        query_text,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "baseline_get";
     pub(crate) const METHOD: &str = "GET";
@@ -53,15 +57,19 @@ pub(crate) mod baseline_get {
         /// Second integer operand
         pub(crate) b: i32,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Sum of `a` and `b`
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Sum of `a` and `b`
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -80,31 +88,27 @@ pub(crate) mod baseline_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { query, .. } = incoming;
+            let DecoderInput { query, .. } = incoming;
             Ok(Self {
-                a: __private::from_text(
-                    __private::query_text(query, "a", "/query/a")?,
-                    "/query/a",
-                )?,
-                b: __private::from_text(
-                    __private::query_text(query, "b", "/query/b")?,
-                    "/query/b",
-                )?,
+                a: query_text(query, "a", "/query/a")
+                    .and_then(|text| from_text(text, "/query/a"))?,
+                b: query_text(query, "b", "/query/b")
+                    .and_then(|text| from_text(text, "/query/b"))?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
@@ -123,7 +127,10 @@ pub(crate) mod baseline_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/baseline/implementation/>)
 pub(crate) mod baseline_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, JsonText, Message,
+        body_response, check_media, from_text, query_text, text_decode,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "baseline_post";
     pub(crate) const METHOD: &str = "POST";
@@ -140,15 +147,19 @@ pub(crate) mod baseline_post {
         /// Third integer operand as plain-text digits (e.g. `"20"`)
         pub(crate) body: String,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Sum of `a`, `b`, and the body value
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Sum of `a`, `b`, and the body value
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -167,93 +178,29 @@ pub(crate) mod baseline_post {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, query, body, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
-                &["text/plain"],
-            )?;
+            let DecoderInput { request: req, query, body, .. } = incoming;
+            check_media(Message::content_type(req), &["text/plain"])?;
             Ok(Self {
-                a: __private::from_text(
-                    __private::query_text(query, "a", "/query/a")?,
-                    "/query/a",
-                )?,
-                b: __private::from_text(
-                    __private::query_text(query, "b", "/query/b")?,
-                    "/query/b",
-                )?,
-                body: __private::text_decode(None, &body)?,
+                a: query_text(query, "a", "/query/a")
+                    .and_then(|text| from_text(text, "/query/a"))?,
+                b: query_text(query, "b", "/query/b")
+                    .and_then(|text| from_text(text, "/query/b"))?,
+                body: text_decode(Incoming, &body)?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
-                    http::StatusCode::OK,
-                    "text/plain",
-                    String::into_bytes(body),
-                ),
-            )
-        }
-    }
-}
-/// Returns the fixed plain-text string `ok` with `Content-Type: text/plain`. Used exclusively by the pipelined profile, where the load generator sends 16 requests back-to-back on each connection before awaiting responses. The trivial response body removes application-level variance so the benchmark measures pure HTTP pipeline handling throughput.
-///
-/// **Standard:** Must use the framework standard request handling. No custom pipeline batching or read-ahead optimizations.
-///
-/// **Tuned:** May implement custom pipeline batching, read buffer optimizations, or framework-specific pipelining flags.
-///
-/// **Infrastructure:** Configuration is free. Each request in a batch must produce its own response; coalescing the batch into one pre-built buffer, or answering from a cache keyed on the request line, is not allowed.
-///
-/// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/pipelined/implementation/>)
-pub(crate) mod pipeline_get {
-    use ::honig::__private;
-    use ::honig::http;
-    pub(crate) const NAME: &str = "pipeline_get";
-    pub(crate) const METHOD: &str = "GET";
-    pub(crate) const PATH: &str = "/pipeline";
-    pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
-        ::honig::ServerUrl::new("http://localhost:8080", Some("HTTP/1.1 plaintext"), &[]),
-    ];
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Fixed acknowledgement string
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
-        }
-    }
-    pub(crate) type ErrorResponse = std::convert::Infallible;
-    impl Response {
-        #[must_use]
-        pub(crate) fn into_result(self) -> Result<String, ErrorResponse> {
-            match self {
-                Self::Ok(body) => Ok(body),
-            }
-        }
-        #[must_use]
-        pub(crate) const fn ok(body: String) -> Self {
-            Self::Ok(body)
-        }
-    }
-    pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
-        fn encode_response(
-            self,
-            _: usize,
-        ) -> Result<::honig::Response, ::honig::ClientError> {
-            let Self::Ok(body) = self;
-            Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
@@ -276,7 +223,10 @@ pub(crate) mod pipeline_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/async/implementation/>)
 pub(crate) mod delay_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Style, body_response,
+        path_param,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "delay_get";
@@ -290,15 +240,19 @@ pub(crate) mod delay_get {
         /// Delay in whole milliseconds. `0` means no delay.
         pub(crate) ms: types::DelayGetMs,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The parsed delay, in decimal, with no surrounding whitespace or JSON. Sent no earlier than `ms` milliseconds after the request arrived.
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The parsed delay, in decimal, with no surrounding whitespace or JSON. Sent no earlier than `ms` milliseconds after the request arrived.
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -317,33 +271,158 @@ pub(crate) mod delay_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { captures, .. } = incoming;
+            let DecoderInput { captures, .. } = incoming;
             Ok(Self {
-                ms: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/ms",
-                )?,
+                ms: path_param(captures, 0, Style::Simple, "/path/ms")?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
                 ),
+            )
+        }
+    }
+}
+/// Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.
+///
+/// The benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.
+///
+/// Validation draws its documents at random on every run and compares every value, with its type, against the document sent.
+///
+/// **Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.
+///
+/// **Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.
+///
+/// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/json/implementation/>)
+pub(crate) mod json_post {
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, JsonText, Message,
+        body_response, check_media, from_text, json_decode, json_encode_unchecked,
+        new_response, query_text,
+    };
+    use ::honig::http;
+    use super::super::types;
+    pub(crate) const NAME: &str = "json_post";
+    pub(crate) const METHOD: &str = "POST";
+    pub(crate) const PATH: &str = "/json";
+    pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
+        ::honig::ServerUrl::new(
+            "http://localhost:8080",
+            Some("HTTP/1.1 plaintext - json"),
+            &[],
+        ),
+    ];
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct Params {
+        /// Reverse every array of the document, at every depth, then rotate it right by `k` places (`k` modulo its length).
+        pub(crate) k: types::JsonPostK,
+        pub(crate) body: types::JsonDocument,
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The posted document, as it was sent.
+        Ok(types::JsonDocument),
+        /// The body is not valid JSON (any 4xx is accepted).
+        BadRequest,
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::BadRequest => f.write_str("status 400 (BadRequest)"),
+            }
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// The body is not valid JSON (any 4xx is accepted).
+        BadRequest,
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest => f.write_str("status 400 (BadRequest)"),
+            }
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest => http::StatusCode::BAD_REQUEST,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<types::JsonDocument, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest => Err(ErrorResponse::BadRequest),
+            }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::JsonDocument) -> Self {
+            Self::Ok(body)
+        }
+    }
+    pub(crate) type HandlerRequest = ::honig::HandlerRequest<
+        Params,
+        (),
+        super::Operation,
+    >;
+    impl DecodeRequest for Params {
+        fn decode_request(
+            incoming: DecoderInput<'_>,
+        ) -> Result<Self, ::honig::Rejection> {
+            let DecoderInput { request: req, query, body, .. } = incoming;
+            check_media(Message::content_type(req), &["application/json"])?;
+            Ok(Self {
+                k: query_text(query, "k", "/query/k")
+                    .and_then(|text| from_text(text, "/query/k"))?,
+                body: json_decode(Incoming, &body)?,
+            })
+        }
+    }
+    impl EncodeResponse for Response {
+        fn encode_response(
+            self,
+            _: usize,
+        ) -> Result<::honig::Response, ::honig::ClientError> {
+            Ok(
+                match &self {
+                    Self::Ok(body) => {
+                        body_response(
+                            http::StatusCode::OK,
+                            "application/json",
+                            json_encode_unchecked(body)?,
+                        )
+                    }
+                    Self::BadRequest => new_response(http::StatusCode::BAD_REQUEST),
+                },
             )
         }
     }
@@ -366,7 +445,11 @@ pub(crate) mod delay_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/json-tls/implementation/>)
 pub(crate) mod json_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        Shape, Style, decode_query, encode_header, from_param, from_text, joined_header,
+        json_encode_unchecked, new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "json_get";
@@ -456,19 +539,23 @@ pub(crate) mod json_get {
         pub(crate) body: types::JsonResponse,
         pub(crate) content_encoding: Option<types::JsonGetOkContentEncoding>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Processed dataset items with computed totals. Compressed, with `Content-Encoding: gzip` or `br`, when the request carried `Accept-Encoding`.
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok {
-                body: types::JsonResponse,
-                /// Compression applied (json-comp). Must be absent when the client did not send `Accept-Encoding`.
-                content_encoding: Option<types::JsonGetOkContentEncoding>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Processed dataset items with computed totals. Compressed, with `Content-Encoding: gzip` or `br`, when the request carried `Accept-Encoding`.
+        Ok {
+            body: types::JsonResponse,
+            /// Compression applied (json-comp). Must be absent when the client did not send `Accept-Encoding`.
+            content_encoding: Option<types::JsonGetOkContentEncoding>,
+        },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { body, .. } => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -492,56 +579,50 @@ pub(crate) mod json_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, query, .. } = incoming;
+            let DecoderInput { request: req, captures, query, .. } = incoming;
             Ok(Self {
-                count: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/count",
-                )?,
-                m: __private::from_param(
-                    __private::decode_query(
+                count: path_param(captures, 0, Style::Simple, "/path/count")?,
+                m: from_param(
+                    decode_query(
                             query,
                             "m",
                             "/query/m",
-                            __private::Style::Form,
-                            __private::Shape::Primitive,
+                            Style::Form,
+                            Shape::Primitive,
                             true,
                         )?
                         .or_else(|| Some(serde_json::Value::from(1i64))),
                     "/query/m",
                 )?,
-                accept_encoding: __private::from_text(
-                    __private::joined_header(req.headers(), "Accept-Encoding")
-                        .map(__private::trimmed_header),
+                accept_encoding: from_text(
+                    joined_header(req.headers(), "Accept-Encoding").map(trimmed_header),
                     "/header/Accept-Encoding",
                 )?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok { body, content_encoding } = &self;
             Ok({
-                let mut r = __private::new_response(http::StatusCode::OK);
-                if let Some(h) = __private::encode_header(
+                let mut r = new_response(http::StatusCode::OK);
+                if let Some(h) = encode_header(
                     &content_encoding,
-                    __private::Serialization::SIMPLE,
+                    Serialization::SIMPLE,
                 )? {
-                    __private::Message::set_header(&mut r, "Content-Encoding", h)?;
+                    Message::set_header(&mut r, "Content-Encoding", h)?;
                 }
-                __private::Message::set_body(
+                Message::set_body(
                     &mut r,
                     "application/json",
-                    __private::json_encode_unchecked(body)?,
+                    json_encode_unchecked(body)?,
                 );
                 r
             })
@@ -562,7 +643,10 @@ pub(crate) mod json_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/8gbit/implementation/>)
 pub(crate) mod echo_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, check_media, new_response,
+        set_blob,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "echo_post";
     pub(crate) const METHOD: &str = "POST";
@@ -579,14 +663,19 @@ pub(crate) mod echo_post {
         /// Arbitrary bytes. 10,240 bytes in the benchmark; any size, including empty, in validation.
         pub(crate) body: Option<::honig::Blob>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The request body, byte for byte
-            #[status(http::StatusCode::OK)]
-            Ok(::honig::Blob),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The request body, byte for byte
+        Ok(::honig::Blob),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -605,18 +694,15 @@ pub(crate) mod echo_post {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
-                &["application/octet-stream"],
-            )?;
+            let DecoderInput { request: req, body, stream, .. } = incoming;
+            check_media(Message::content_type(req), &["application/octet-stream"])?;
             Ok(Self {
-                body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                body: if body.is_empty() && !stream.is_some()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
@@ -625,15 +711,15 @@ pub(crate) mod echo_post {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok({
-                let mut r = __private::new_response(http::StatusCode::OK);
-                __private::set_blob(&mut r, "application/octet-stream", body);
+                let mut r = new_response(http::StatusCode::OK);
+                set_blob(&mut r, "application/octet-stream", body);
                 r
             })
         }
@@ -659,7 +745,11 @@ pub(crate) mod echo_post {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/static-tls/implementation/>)
 pub(crate) mod static_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        encode_header, from_text, joined_header, new_response, path_param, set_blob_in,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "static_get";
@@ -717,36 +807,70 @@ pub(crate) mod static_get {
         pub(crate) body: ::honig::Blob,
         pub(crate) content_encoding: Option<types::StaticGetOkContentEncoding>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// File contents with the correct `Content-Type`. May include `Content-Encoding: br` or `Content-Encoding: gzip` when compression was applied; the decompressed body must equal the file on disk.
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: ::honig::Blob,
-                /// Compression applied, if any. Only present when the response body is compressed.
-                content_encoding: Option<types::StaticGetOkContentEncoding>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// File contents with the correct `Content-Type`. May include `Content-Encoding: br` or `Content-Encoding: gzip` when compression was applied; the decompressed body must equal the file on disk.
+        Ok {
+            body: ::honig::Blob,
+            /// Compression applied, if any. Only present when the response body is compressed.
+            content_encoding: Option<types::StaticGetOkContentEncoding>,
+        },
+        /// File not found
+        NotFound,
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+                Self::NotFound => f.write_str("status 404 (NotFound)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// File not found
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound,
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// File not found
+        NotFound,
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::NotFound => f.write_str("status 404 (NotFound)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
-                match self {
-                    Self::Ok { body, content_encoding } => Ok(Success { body, content_encoding }),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::NotFound => http::StatusCode::NOT_FOUND,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
+            match self {
+                Self::Ok { body, content_encoding } => {
+                    Ok(Success { body, content_encoding })
                 }
+                Self::NotFound => Err(ErrorResponse::NotFound),
             }
-            #[must_use]
-            pub(crate) const fn ok(
-                body: ::honig::Blob,
-                content_encoding: Option<types::StaticGetOkContentEncoding>,
-            ) -> Self {
-                Self::Ok { body, content_encoding }
-            }
+        }
+        #[must_use]
+        pub(crate) const fn ok(
+            body: ::honig::Blob,
+            content_encoding: Option<types::StaticGetOkContentEncoding>,
+        ) -> Self {
+            Self::Ok { body, content_encoding }
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<
@@ -754,27 +878,21 @@ pub(crate) mod static_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, .. } = incoming;
+            let DecoderInput { request: req, captures, .. } = incoming;
             Ok(Self {
-                filename: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/filename",
-                )?,
-                accept_encoding: __private::from_text(
-                    __private::joined_header(req.headers(), "Accept-Encoding")
-                        .map(__private::trimmed_header),
+                filename: path_param(captures, 0, Style::Simple, "/path/filename")?,
+                accept_encoding: from_text(
+                    joined_header(req.headers(), "Accept-Encoding").map(trimmed_header),
                     "/header/Accept-Encoding",
                 )?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -782,23 +900,17 @@ pub(crate) mod static_get {
             Ok(
                 match self {
                     Self::Ok { body, content_encoding } => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::OK);
+                        if let Some(h) = encode_header(
                             &content_encoding,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "Content-Encoding",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "Content-Encoding", h)?;
                         }
-                        __private::set_blob_in(&mut r, "*/*", body);
+                        set_blob_in(&mut r, "*/*", body);
                         r
                     }
-                    Self::NotFound => {
-                        __private::new_response(http::StatusCode::NOT_FOUND)
-                    }
+                    Self::NotFound => new_response(http::StatusCode::NOT_FOUND),
                 },
             )
         }
@@ -816,7 +928,10 @@ pub(crate) mod static_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/async-database/implementation/>)
 pub(crate) mod async_db_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Shape, Style,
+        body_response, decode_query, from_param, json_encode_unchecked,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "async_db_get";
@@ -834,15 +949,19 @@ pub(crate) mod async_db_get {
         /// Maximum number of items to return, clamped to 1-50. Defaults to 50.
         pub(crate) limit: types::AsyncDbGetLimit,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Items matching the price range, up to `limit`. Returns an empty list when no rows match.
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::DatabaseResponse),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Items matching the price range, up to `limit`. Returns an empty list when no rows match.
+        Ok(types::DatabaseResponse),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -863,43 +982,43 @@ pub(crate) mod async_db_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { query, .. } = incoming;
+            let DecoderInput { query, .. } = incoming;
             Ok(Self {
-                min: __private::from_param(
-                    __private::decode_query(
+                min: from_param(
+                    decode_query(
                             query,
                             "min",
                             "/query/min",
-                            __private::Style::Form,
-                            __private::Shape::Primitive,
+                            Style::Form,
+                            Shape::Primitive,
                             true,
                         )?
                         .or_else(|| Some(serde_json::Value::from(10i64))),
                     "/query/min",
                 )?,
-                max: __private::from_param(
-                    __private::decode_query(
+                max: from_param(
+                    decode_query(
                             query,
                             "max",
                             "/query/max",
-                            __private::Style::Form,
-                            __private::Shape::Primitive,
+                            Style::Form,
+                            Shape::Primitive,
                             true,
                         )?
                         .or_else(|| Some(serde_json::Value::from(50i64))),
                     "/query/max",
                 )?,
-                limit: __private::from_param(
-                    __private::decode_query(
+                limit: from_param(
+                    decode_query(
                             query,
                             "limit",
                             "/query/limit",
-                            __private::Style::Form,
-                            __private::Shape::Primitive,
+                            Style::Form,
+                            Shape::Primitive,
                             true,
                         )?
                         .or_else(|| Some(serde_json::Value::from(50i64))),
@@ -908,17 +1027,17 @@ pub(crate) mod async_db_get {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = &self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "application/json",
-                    __private::json_encode_unchecked(body)?,
+                    json_encode_unchecked(body)?,
                 ),
             )
         }
@@ -941,7 +1060,7 @@ pub(crate) mod async_db_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/fortunes/implementation/>)
 pub(crate) mod fortunes_get {
-    use ::honig::__private;
+    use ::honig::__private::{EncodeResponse, JsonText, body_response};
     use ::honig::http;
     pub(crate) const NAME: &str = "fortunes_get";
     pub(crate) const METHOD: &str = "GET";
@@ -949,15 +1068,19 @@ pub(crate) mod fortunes_get {
     pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
         ::honig::ServerUrl::new("http://localhost:8080", Some("HTTP/1.1 plaintext"), &[]),
     ];
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Rendered HTML page with 201 fortunes
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Rendered HTML page with 201 fortunes
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -972,14 +1095,14 @@ pub(crate) mod fortunes_get {
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/html",
                     String::into_bytes(body),
@@ -1004,7 +1127,10 @@ pub(crate) mod fortunes_get {
 ///
 /// See also: Implementation Guidelines (H2) (<https://http-arena.com/docs/test-profiles/h2/baseline-h2/implementation/>)
 pub(crate) mod baseline2_get {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, body_response, from_text,
+        query_text,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "baseline2_get";
     pub(crate) const METHOD: &str = "GET";
@@ -1056,15 +1182,19 @@ pub(crate) mod baseline2_get {
         /// Second integer operand
         pub(crate) b: i32,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Sum of `a` and `b`
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Sum of `a` and `b`
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1083,31 +1213,27 @@ pub(crate) mod baseline2_get {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { query, .. } = incoming;
+            let DecoderInput { query, .. } = incoming;
             Ok(Self {
-                a: __private::from_text(
-                    __private::query_text(query, "a", "/query/a")?,
-                    "/query/a",
-                )?,
-                b: __private::from_text(
-                    __private::query_text(query, "b", "/query/b")?,
-                    "/query/b",
-                )?,
+                a: query_text(query, "a", "/query/a")
+                    .and_then(|text| from_text(text, "/query/a"))?,
+                b: query_text(query, "b", "/query/b")
+                    .and_then(|text| from_text(text, "/query/b"))?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
@@ -1132,7 +1258,10 @@ pub(crate) mod baseline2_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/ws/echo/implementation/>)
 pub(crate) mod ws_upgrade {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization,
+        encode_header, from_text, joined_header, new_response, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "ws_upgrade";
@@ -1153,22 +1282,29 @@ pub(crate) mod ws_upgrade {
         pub(crate) sec_web_socket_key: String,
         pub(crate) sec_web_socket_version: types::WsUpgradeSecWebSocketVersion,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Switching Protocols - WebSocket connection established. The connection switches to WebSocket framing; subsequent communication is not HTTP.
-            #[status(http::StatusCode::SWITCHING_PROTOCOLS)]
-            SwitchingProtocols {
-                upgrade: Option<types::WsUpgradeSwitchingProtocolsUpgrade>,
-                connection: Option<types::WsUpgradeSwitchingProtocolsConnection>,
-                /// SHA-1 of the client nonce concatenated with the WebSocket GUID, base64-encoded
-                sec_web_socket_accept: Option<String>,
-            },
-            /// Request to `/ws` without valid upgrade headers (`426 Upgrade Required` or another 4xx is equally acceptable)
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest,
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Switching Protocols - WebSocket connection established. The connection switches to WebSocket framing; subsequent communication is not HTTP.
+        SwitchingProtocols {
+            upgrade: Option<types::WsUpgradeSwitchingProtocolsUpgrade>,
+            connection: Option<types::WsUpgradeSwitchingProtocolsConnection>,
+            /// SHA-1 of the client nonce concatenated with the WebSocket GUID, base64-encoded
+            sec_web_socket_accept: Option<String>,
+        },
+        /// Request to `/ws` without valid upgrade headers (`426 Upgrade Required` or another 4xx is equally acceptable)
+        BadRequest,
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::SwitchingProtocols { .. } => {
+                    f.write_str("status 101 (SwitchingProtocols)")
+                }
+                Self::BadRequest => f.write_str("status 400 (BadRequest)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn switching_protocols(
@@ -1188,36 +1324,34 @@ pub(crate) mod ws_upgrade {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, .. } = incoming;
+            let DecoderInput { request: req, .. } = incoming;
             Ok(Self {
-                upgrade: __private::from_text(
-                    __private::joined_header(req.headers(), "Upgrade")
-                        .map(__private::trimmed_header),
+                upgrade: from_text(
+                    joined_header(req.headers(), "Upgrade").map(trimmed_header),
                     "/header/Upgrade",
                 )?,
-                connection: __private::from_text(
-                    __private::joined_header(req.headers(), "Connection")
-                        .map(__private::trimmed_header),
+                connection: from_text(
+                    joined_header(req.headers(), "Connection").map(trimmed_header),
                     "/header/Connection",
                 )?,
-                sec_web_socket_key: __private::from_text(
-                    __private::joined_header(req.headers(), "Sec-WebSocket-Key")
-                        .map(__private::trimmed_header),
+                sec_web_socket_key: from_text(
+                    joined_header(req.headers(), "Sec-WebSocket-Key")
+                        .map(trimmed_header),
                     "/header/Sec-WebSocket-Key",
                 )?,
-                sec_web_socket_version: __private::from_text(
-                    __private::joined_header(req.headers(), "Sec-WebSocket-Version")
-                        .map(__private::trimmed_header),
+                sec_web_socket_version: from_text(
+                    joined_header(req.headers(), "Sec-WebSocket-Version")
+                        .map(trimmed_header),
                     "/header/Sec-WebSocket-Version",
                 )?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -1229,36 +1363,28 @@ pub(crate) mod ws_upgrade {
                         connection,
                         sec_web_socket_accept,
                     } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::SWITCHING_PROTOCOLS,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::SWITCHING_PROTOCOLS);
+                        if let Some(h) = encode_header(
                             &upgrade,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Upgrade", h)?;
+                            Message::set_header(&mut r, "Upgrade", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &connection,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Connection", h)?;
+                            Message::set_header(&mut r, "Connection", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &sec_web_socket_accept,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "Sec-WebSocket-Accept",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "Sec-WebSocket-Accept", h)?;
                         }
                         r
                     }
-                    Self::BadRequest => {
-                        __private::new_response(http::StatusCode::BAD_REQUEST)
-                    }
+                    Self::BadRequest => new_response(http::StatusCode::BAD_REQUEST),
                 },
             )
         }
@@ -1276,7 +1402,7 @@ pub(crate) mod ws_upgrade {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_get {
-    use ::honig::__private;
+    use ::honig::__private::{EncodeResponse, JsonText, body_response, text_encode_as};
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "spec_get";
@@ -1342,15 +1468,19 @@ pub(crate) mod spec_get {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// A fixed body of at least 5 bytes
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::SpecGetOk),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// A fixed body of at least 5 bytes
+        Ok(types::SpecGetOk),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1365,19 +1495,13 @@ pub(crate) mod spec_get {
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = &self;
-            Ok(
-                __private::body_response(
-                    http::StatusCode::OK,
-                    "text/plain",
-                    __private::text_encode_as(body)?,
-                ),
-            )
+            Ok(body_response(http::StatusCode::OK, "text/plain", text_encode_as(body)?))
         }
     }
 }
@@ -1393,7 +1517,10 @@ pub(crate) mod spec_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, check_media, media_matches,
+        new_response, set_blob,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "spec_post";
     pub(crate) const METHOD: &str = "POST";
@@ -1468,14 +1595,19 @@ pub(crate) mod spec_post {
         OctetStream(::honig::Blob),
         Any(::honig::Blob),
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The request body, byte for byte
-            #[status(http::StatusCode::OK)]
-            Ok(::honig::Blob),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The request body, byte for byte
+        Ok(::honig::Blob),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1494,34 +1626,31 @@ pub(crate) mod spec_post {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, body, stream, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &["application/octet-stream", "*/*"],
             )?;
             Ok(Self {
-                body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                body: if body.is_empty() && !stream.is_some()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/octet-stream",
                         ) {
                             Body::OctetStream(::honig::Blob::from_request(body, &stream))
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "*/*",
-                        ) {
+                        } else if media_matches(Message::content_type(req), "*/*") {
                             Body::Any(
                                 ::honig::Blob::from_request(body, &stream)
-                                    .with_content_type(__private::Message::content_type(req)),
+                                    .with_content_type(Message::content_type(req)),
                             )
                         } else {
                             Body::OctetStream(::honig::Blob::from_request(body, &stream))
@@ -1531,15 +1660,15 @@ pub(crate) mod spec_post {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok({
-                let mut r = __private::new_response(http::StatusCode::OK);
-                __private::set_blob(&mut r, "application/octet-stream", body);
+                let mut r = new_response(http::StatusCode::OK);
+                set_blob(&mut r, "application/octet-stream", body);
                 r
             })
         }
@@ -1549,7 +1678,9 @@ pub(crate) mod spec_post {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_options {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "spec_options";
     pub(crate) const METHOD: &str = "OPTIONS";
@@ -1614,14 +1745,19 @@ pub(crate) mod spec_options {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// No body
-            #[status(http::StatusCode::OK)]
-            Ok { allow: Option<String> },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// No body
+        Ok { allow: Option<String> },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1636,19 +1772,16 @@ pub(crate) mod spec_options {
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok { allow } = &self;
             Ok({
-                let mut r = __private::new_response(http::StatusCode::OK);
-                if let Some(h) = __private::encode_header(
-                    &allow,
-                    __private::Serialization::SIMPLE,
-                )? {
-                    __private::Message::set_header(&mut r, "Allow", h)?;
+                let mut r = new_response(http::StatusCode::OK);
+                if let Some(h) = encode_header(&allow, Serialization::SIMPLE)? {
+                    Message::set_header(&mut r, "Allow", h)?;
                 }
                 r
             })
@@ -1659,7 +1792,7 @@ pub(crate) mod spec_options {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_head {
-    use ::honig::__private;
+    use ::honig::__private::{EncodeResponse, new_response};
     use ::honig::http;
     pub(crate) const NAME: &str = "spec_head";
     pub(crate) const METHOD: &str = "HEAD";
@@ -1724,14 +1857,19 @@ pub(crate) mod spec_head {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// No body
-            #[status(http::StatusCode::OK)]
-            Ok,
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// No body
+        Ok,
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok => f.write_str("status 200 (Ok)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1742,13 +1880,13 @@ pub(crate) mod spec_head {
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok = &self;
-            Ok(__private::new_response(http::StatusCode::OK))
+            Ok(new_response(http::StatusCode::OK))
         }
     }
 }
@@ -1756,7 +1894,7 @@ pub(crate) mod spec_head {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_headers_get {
-    use ::honig::__private;
+    use ::honig::__private::{EncodeResponse, JsonText, body_response};
     use ::honig::http;
     pub(crate) const NAME: &str = "spec_headers_get";
     pub(crate) const METHOD: &str = "GET";
@@ -1768,15 +1906,19 @@ pub(crate) mod spec_headers_get {
             &[],
         ),
     ];
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// One `Name: Value` line per request header
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// One `Name: Value` line per request header
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1791,14 +1933,14 @@ pub(crate) mod spec_headers_get {
         }
     }
     pub(crate) type HandlerRequest = ::honig::HandlerRequest<(), (), super::Operation>;
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
@@ -1811,7 +1953,10 @@ pub(crate) mod spec_headers_get {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/compliance/implementation/>)
 pub(crate) mod spec_headers_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, body_response,
+        check_media, media_matches,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "spec_headers_post";
     pub(crate) const METHOD: &str = "POST";
@@ -1833,15 +1978,19 @@ pub(crate) mod spec_headers_post {
         OctetStream(::honig::Blob),
         Any(::honig::Blob),
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// One `Name: Value` line per request header
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// One `Name: Value` line per request header
+        Ok(String),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -1860,34 +2009,31 @@ pub(crate) mod spec_headers_post {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, body, stream, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &["application/octet-stream", "*/*"],
             )?;
             Ok(Self {
-                body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                body: if body.is_empty() && !stream.is_some()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/octet-stream",
                         ) {
                             Body::OctetStream(::honig::Blob::from_request(body, &stream))
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "*/*",
-                        ) {
+                        } else if media_matches(Message::content_type(req), "*/*") {
                             Body::Any(
                                 ::honig::Blob::from_request(body, &stream)
-                                    .with_content_type(__private::Message::content_type(req)),
+                                    .with_content_type(Message::content_type(req)),
                             )
                         } else {
                             Body::OctetStream(::honig::Blob::from_request(body, &stream))
@@ -1897,18 +2043,200 @@ pub(crate) mod spec_headers_post {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok(body) = self;
             Ok(
-                __private::body_response(
+                body_response(
                     http::StatusCode::OK,
                     "text/plain",
                     String::into_bytes(body),
                 ),
+            )
+        }
+    }
+}
+/// Used by the **resilience** suite (port 8080, HTTP/1.1) for its parser attacks. Each attack floods one crafted body on up to 32,768 connections in a 4 GiB, 2 CPU box, and records a [verdict](https://http-arena.com/docs/test-profiles/resilience/verdicts/): `survived`, `degraded`, `hung`, `crashed` or `oom-killed`:
+///
+/// - `json-nesting-bomb`: `application/json`, 100,000 nested arrays
+/// - `json-bignum`: `application/json`, one number of 100,000 digits
+/// - `hashdos`: `application/x-www-form-urlencoded`, 100,000 keys
+/// - `multipart-flood`: `multipart/form-data`, 50,000 parts
+/// - `decompression-bomb`: `Content-Encoding: gzip`, 1 GiB of zeros once inflated
+/// - `decomp-codec-bypass`: the same with `Content-Encoding: deflate`
+///
+/// The server parses the body by its `Content-Type`: JSON into the JSON library's document model, a form into its fields, multipart into its parts, anything else (`application/octet-stream`) into bytes after request decompression. It answers `200` with any body; the body is not checked. Refusing a body (`400`, `413`, `415`) or closing the connection is a defense, not a failure.
+///
+/// Before each attack the suite posts the form `a=1`: a `404`, `405` or `501` reports **no-endpoint**, and the attack is not scored.
+///
+/// **Standard:** Must parse with the framework's standard facilities (request binding, form and multipart readers, request decompression), so the attacks measure its real parser limits.
+///
+/// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/resilience/attacks/#the-parse-endpoint>)
+pub(crate) mod parse_post {
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, check_media,
+        form_decode, json_decode, media_matches, multipart_decode, new_response,
+    };
+    use ::honig::http;
+    use super::super::types;
+    pub(crate) const NAME: &str = "parse_post";
+    pub(crate) const METHOD: &str = "POST";
+    pub(crate) const PATH: &str = "/parse";
+    pub(crate) const SERVERS: &[::honig::ServerUrl] = &[
+        ::honig::ServerUrl::new(
+            "http://localhost:8080",
+            Some("HTTP/1.1 plaintext - resilience"),
+            &[],
+        ),
+    ];
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct Params {
+        pub(crate) body: Body,
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Body {
+        Json(types::JsonDocument),
+        XWwwFormUrlencoded(std::collections::BTreeMap<String, serde_json::Value>),
+        FormData(std::collections::BTreeMap<String, serde_json::Value>),
+        OctetStream(::honig::Blob),
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The body parsed. Any content.
+        Ok,
+        /// The body does not parse (any 4xx is accepted).
+        BadRequest,
+        /// The body is larger than the server accepts.
+        PayloadTooLarge,
+        /// The server does not decode the `Content-Type` or `Content-Encoding` of the body.
+        UnsupportedMediaType,
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok => f.write_str("status 200 (Ok)"),
+                Self::BadRequest => f.write_str("status 400 (BadRequest)"),
+                Self::PayloadTooLarge => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::UnsupportedMediaType => {
+                    f.write_str("status 415 (UnsupportedMediaType)")
+                }
+            }
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// The body does not parse (any 4xx is accepted).
+        BadRequest,
+        /// The body is larger than the server accepts.
+        PayloadTooLarge,
+        /// The server does not decode the `Content-Type` or `Content-Encoding` of the body.
+        UnsupportedMediaType,
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest => f.write_str("status 400 (BadRequest)"),
+                Self::PayloadTooLarge => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::UnsupportedMediaType => {
+                    f.write_str("status 415 (UnsupportedMediaType)")
+                }
+            }
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest => http::StatusCode::BAD_REQUEST,
+                Self::PayloadTooLarge => http::StatusCode::PAYLOAD_TOO_LARGE,
+                Self::UnsupportedMediaType => http::StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<(), ErrorResponse> {
+            match self {
+                Self::Ok => Ok(()),
+                Self::BadRequest => Err(ErrorResponse::BadRequest),
+                Self::PayloadTooLarge => Err(ErrorResponse::PayloadTooLarge),
+                Self::UnsupportedMediaType => Err(ErrorResponse::UnsupportedMediaType),
+            }
+        }
+    }
+    pub(crate) type HandlerRequest = ::honig::HandlerRequest<
+        Params,
+        (),
+        super::Operation,
+    >;
+    impl DecodeRequest for Params {
+        fn decode_request(
+            incoming: DecoderInput<'_>,
+        ) -> Result<Self, ::honig::Rejection> {
+            let DecoderInput { request: req, body, stream, .. } = incoming;
+            check_media(
+                Message::content_type(req),
+                &[
+                    "application/json",
+                    "application/x-www-form-urlencoded",
+                    "multipart/form-data",
+                    "application/octet-stream",
+                ],
+            )?;
+            Ok(Self {
+                body: if media_matches(Message::content_type(req), "application/json") {
+                    Body::Json(json_decode(Incoming, &body)?)
+                } else if media_matches(
+                    Message::content_type(req),
+                    "application/x-www-form-urlencoded",
+                ) {
+                    Body::XWwwFormUrlencoded(form_decode(Incoming, &body)?)
+                } else if media_matches(
+                    Message::content_type(req),
+                    "multipart/form-data",
+                ) {
+                    Body::FormData(
+                        multipart_decode(Incoming, Message::content_type(req), body)?,
+                    )
+                } else if media_matches(
+                    Message::content_type(req),
+                    "application/octet-stream",
+                ) {
+                    Body::OctetStream(::honig::Blob::from_request(body, &stream))
+                } else {
+                    Body::Json(json_decode(Incoming, &body)?)
+                },
+            })
+        }
+    }
+    impl EncodeResponse for Response {
+        fn encode_response(
+            self,
+            _: usize,
+        ) -> Result<::honig::Response, ::honig::ClientError> {
+            Ok(
+                match &self {
+                    Self::Ok => new_response(http::StatusCode::OK),
+                    Self::BadRequest => new_response(http::StatusCode::BAD_REQUEST),
+                    Self::PayloadTooLarge => {
+                        new_response(http::StatusCode::PAYLOAD_TOO_LARGE)
+                    }
+                    Self::UnsupportedMediaType => {
+                        new_response(http::StatusCode::UNSUPPORTED_MEDIA_TYPE)
+                    }
+                },
             )
         }
     }
@@ -1936,7 +2264,10 @@ pub(crate) mod spec_headers_post {
 ///
 /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/grpc/unary/implementation/>)
 pub(crate) mod grpc_get_sum {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, check_media,
+        encode_header, new_response, set_blob,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "grpc_get_sum";
@@ -1991,18 +2322,23 @@ pub(crate) mod grpc_get_sum {
         pub(crate) body: ::honig::Blob,
         pub(crate) grpc_status: Option<types::GrpcGetSumOkGrpcStatus>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// gRPC OK (`grpc-status: 0`, sent as a trailer). Response body is a length-prefixed, protobuf-encoded `SumReply`, e.g. `00 00000002 0803` for `result = 3`.
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: ::honig::Blob,
-                /// gRPC status code, sent as a trailer. `0` = OK.
-                grpc_status: Option<types::GrpcGetSumOkGrpcStatus>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// gRPC OK (`grpc-status: 0`, sent as a trailer). Response body is a length-prefixed, protobuf-encoded `SumReply`, e.g. `00 00000002 0803` for `result = 3`.
+        Ok {
+            body: ::honig::Blob,
+            /// gRPC status code, sent as a trailer. `0` = OK.
+            grpc_status: Option<types::GrpcGetSumOkGrpcStatus>,
+        },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     pub(crate) type ErrorResponse = std::convert::Infallible;
     impl Response {
         #[must_use]
@@ -2024,35 +2360,29 @@ pub(crate) mod grpc_get_sum {
         (),
         super::Operation,
     >;
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
-                &["application/grpc"],
-            )?;
+            let DecoderInput { request: req, body, stream, .. } = incoming;
+            check_media(Message::content_type(req), &["application/grpc"])?;
             Ok(Self {
                 body: ::honig::Blob::from_request(body, &stream),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
         ) -> Result<::honig::Response, ::honig::ClientError> {
             let Self::Ok { body, grpc_status } = self;
             Ok({
-                let mut r = __private::new_response(http::StatusCode::OK);
-                if let Some(h) = __private::encode_header(
-                    &grpc_status,
-                    __private::Serialization::SIMPLE,
-                )? {
-                    __private::Message::set_header(&mut r, "grpc-status", h)?;
+                let mut r = new_response(http::StatusCode::OK);
+                if let Some(h) = encode_header(&grpc_status, Serialization::SIMPLE)? {
+                    Message::set_header(&mut r, "grpc-status", h)?;
                 }
-                __private::set_blob(&mut r, "application/grpc", body);
+                set_blob(&mut r, "application/grpc", body);
                 r
             })
         }

@@ -1,0 +1,39 @@
+{
+  "overlay": "1.2.0",
+  "info": {
+    "title": "What validate.sh checks and openapi.json does not declare yet",
+    "version": "1.0.0"
+  },
+  "actions": [
+    {
+      "target": "$.paths['/static/{filename}'].get.parameters[?(@.name == 'filename')].schema.enum",
+      "remove": true
+    },
+    {
+      "target": "$.paths['/static/{filename}'].get.parameters[?(@.name == 'filename')].schema",
+      "update": {
+        "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)+$"
+      }
+    },
+    {
+      "target": "$.paths['/json'].post",
+      "update": {
+        "parameters": [
+          {
+            "name": "k",
+            "in": "query",
+            "required": true,
+            "description": "Reverse every array of the document, at every depth, then rotate it right by `k` places (`k` modulo its length).",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "maximum": 999999999,
+              "example": 2
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

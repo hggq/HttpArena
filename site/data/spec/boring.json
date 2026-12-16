@@ -1,0 +1,543 @@
+{
+  "framework": "boring",
+  "dir": "boring",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d91311d",
+      "passed": 166,
+      "total": 170,
+      "warnings": 15,
+      "failed": [
+        {
+          "id": "COMP-OPTIONS-STAR",
+          "test": "OPTIONS * is the only valid asterisk-form request; supporting OPTIONS is optional",
+          "expected": "2xx, 405 or 501 (pass); 400/404, close or timeout (warn)",
+          "got": "308, connection left open",
+          "rfc": "RFC 9112 \u00a73.2.4",
+          "level": "May"
+        },
+        {
+          "id": "COMP-ABSOLUTE-FORM",
+          "test": "Absolute-form request-target must be accepted",
+          "expected": "2xx from /echo (pass); static 2xx or 3xx (warn); 404 or any refusal (fail)",
+          "got": "404, connection left open",
+          "rfc": "RFC 9112 \u00a73.2.2",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-POST-NO-CL-NO-TE",
+          "test": "POST with neither Content-Length nor Transfer-Encoding \u2014 implicit zero-length body",
+          "expected": "2xx or close (pass), 411 (warn)",
+          "got": "400, connection left open",
+          "rfc": "RFC 9112 \u00a76.3",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-EXPECT-100-NO-WAIT",
+          "test": "With Expect: 100-continue, the server must answer (100 or a final status) without waiting for the body",
+          "expected": "100 Continue or a final status before the body is sent",
+          "got": "no response, timed out",
+          "rfc": "RFC 9110 \u00a710.1.1",
+          "level": "Must",
+          "note": "No response while the body was withheld \u2014 server waited for the content"
+        }
+      ]
+    },
+    "ws": {
+      "tool": "autobahn-testsuite",
+      "version": "25.10.1",
+      "passed": 163,
+      "total": 244,
+      "non_strict": 4,
+      "failed": [
+        {
+          "id": "1.1.6",
+          "test": "Send text message message with payload of length 65535.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.1.7",
+          "test": "Send text message message with payload of length 65536.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.1.8",
+          "test": "Send text message message with payload of length 65536. Sent out data in chops of 997 octets.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.6",
+          "test": "Send binary message message with payload of length 65535.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.7",
+          "test": "Send binary message message with payload of length 65536.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.8",
+          "test": "Send binary message message with payload of length 65536. Sent out data in chops of 997 octets.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "6.3.1",
+          "test": "Send invalid UTF-8 text message unfragmented.<br><br>MESSAGE:<br>cebae1bdb9cf83cebcceb5eda080656469746564",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.3.2",
+          "test": "Send invalid UTF-8 text message in fragments of 1 octet, resulting in frames ending on positions which are not code point ends.<br><br>MESSAGE:<br>cebae1bdb9...",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.4.1",
+          "test": "Send invalid UTF-8 text message in 3 fragments (frames). First frame payload is valid, then wait, then 2nd frame which contains the payload making the sequen...",
+          "expected": "The first frame is accepted, we expect to timeout on the first wait. The 2nd frame should be rejected immediately (fail fast on UTF-8). If we timeout, we expect the connection is failed at least th...",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.4.2",
+          "test": "Same as Case 6.4.1, but in 2nd frame, we send only up to and including the octet making the complete payload invalid. <br><br>MESSAGE PARTS:<br> PART1 = ceba...",
+          "expected": "The first frame is accepted, we expect to timeout on the first wait. The 2nd frame should be rejected immediately (fail fast on UTF-8). If we timeout, we expect the connection is failed at least th...",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.4.3",
+          "test": "Same as Case 6.4.1, but we send message not in 3 frames, but in 3 chops of the same message frame. <br><br>MESSAGE PARTS:<br> PART1 = cebae1bdb9cf83cebcceb5<...",
+          "expected": "The first chop is accepted, we expect to timeout on the first wait. The 2nd chop should be rejected immediately (fail fast on UTF-8). If we timeout, we expect the connection is failed at least then...",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.4.4",
+          "test": "Same as Case 6.4.2, but we send message not in 3 frames, but in 3 chops of the same message frame. <br><br>MESSAGE PARTS:<br> PART1 = cebae1bdb9cf83cebcceb5f...",
+          "expected": "The first chop is accepted, we expect to timeout on the first wait. The 2nd chop should be rejected immediately (fail fast on UTF-8). If we timeout, we expect the connection is failed at least then...",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xce",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xcebae1",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xcebae1bd",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.6",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xcebae1bdb9cf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.8",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xcebae1bdb9cf83ce",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.6.10",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xcebae1bdb9cf83cebcce",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.8.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf888808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.8.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc8480808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.10.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf7bfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.10.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfbbfbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.10.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfdbfbfbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.11.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf4908080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80bf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80bf80",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80bf80bf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.6",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80bf80bf80",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.7",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x80bf80bf80bf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.12.8",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0x808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f...",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.13.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc020c120c220c320c420c520c620c720c820c920ca20cb20cc20cd20ce20cf20...",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.13.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xe020e120e220e320e420e520e620e720e820e920ea20eb20ec20ed20ee20",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.13.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf020f120f220f320f420f520f620",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.13.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf820f920fa20",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.13.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc20",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc0",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xe080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf08080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf8808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc80808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.6",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xdf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.7",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xefbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.8",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf7bfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.9",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfbbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.14.10",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfdbfbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.15.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc0e080f08080f8808080fc80808080dfefbff7bfbffbbfbfbffdbfbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.16.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfe",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.16.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xff",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.16.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfefeffff",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.17.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc0af",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.17.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xe080af",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.17.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf08080af",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.17.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf8808080af",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.17.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc80808080af",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.18.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc1bf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.18.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xe09fbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.18.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf08fbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.18.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf887bfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.18.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc83bfbfbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.19.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xc080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.19.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xe08080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.19.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf0808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.19.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xf880808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.19.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xfc8080808080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xeda080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedadbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedae80",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedafbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedb080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.6",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedbe80",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.20.7",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.1",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xeda080edb080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.2",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xeda080edbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.3",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedadbfedb080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.4",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedadbfedbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.5",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedae80edb080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.6",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedae80edbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.7",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedafbfedb080",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        },
+        {
+          "id": "6.21.8",
+          "test": "Send a text message with payload which is not valid UTF-8 in one fragment.<br><br>Payload: 0xedafbfedbfbf",
+          "expected": "The connection is failed immediately, since the payload is not valid UTF-8.",
+          "got": "Actual events match at least one expected. / close: The close code should have been 1007 or empty"
+        }
+      ]
+    }
+  }
+}

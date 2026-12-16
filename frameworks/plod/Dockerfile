@@ -1,6 +1,7 @@
 # Plod's HttpArena entry: app.goose, served by the root files server.goose
-# and server_tls.goose, which declare Plod and its packages at their tags;
-# Goose fetches them from GitHub as it builds.
+# and server_tls.goose, which declare Plod and its packages at their tags; Goose
+# fetches them from GitHub as it builds. fortunes.hbs goes into the binary
+# (embed_file).
 FROM ubuntu:26.04 AS build
 RUN apt-get update -qq && \
     apt-get install -y -qq --no-install-recommends ca-certificates curl git cmake ninja-build gcc g++ \
@@ -9,8 +10,8 @@ RUN apt-get update -qq && \
 
 # Goose's release, checked against its SHA-256. The release has no archive
 # for Linux on arm64, so there its tag is built from source.
-ARG GOOSE_RELEASE=v2026.3
-ARG GOOSE_SHA256=06ac30284338269d3996d457412bf4f2b47c1f9a5601de65b6317187fe78d5c9
+ARG GOOSE_RELEASE=v2026.6
+ARG GOOSE_SHA256=76a4b32b72f8af6e2dbe117a7bcb39318a95781c1f0292e27bc946a83702640b
 RUN set -eu; \
     case "$(uname -m)" in \
     x86_64) \
@@ -28,7 +29,7 @@ RUN set -eu; \
     esac
 
 WORKDIR /src
-COPY app.goose server.goose server_tls.goose ./
+COPY app.goose server.goose server_tls.goose fortunes.hbs ./
 # Two builds: server, without TLS, and server-tls, with the TLS listeners:
 # goose-tls's TLS 1.3 server, in Goose, over OpenSSL's libcrypto for the
 # ciphers and keys. The plain profiles don't load libcrypto.

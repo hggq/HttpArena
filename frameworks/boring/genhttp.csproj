@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Features>$(Features);runtime-async=on</Features>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <!-- GenHTTP from source, cloned by the Dockerfile into GenHttpSource (see there). Its GenHTTP.Engine.Boring
+       references the Boring package from NuGet. -->
+  <PropertyGroup>
+    <GenHttpSource Condition="'$(GenHttpSource)' == ''">/genhttp</GenHttpSource>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(GenHttpSource)/Engine/Boring/GenHTTP.Engine.Boring.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/IO/GenHTTP.Modules.IO.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/Files/GenHTTP.Modules.Files.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/Layouting/GenHTTP.Modules.Layouting.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/Webservices/GenHTTP.Modules.Webservices.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/Compression/GenHTTP.Modules.Compression.csproj" />
+    <ProjectReference Include="$(GenHttpSource)/Modules/Websockets/GenHTTP.Modules.Websockets.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.0" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+  </ItemGroup>
+
+</Project>

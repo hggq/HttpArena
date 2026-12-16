@@ -7,10 +7,11 @@ publish = false
 [workspace]
 
 [dependencies]
-corten = { package = "corten-run", git = "https://github.com/corten-run/corten", rev = "c6d973c068e00fa4c021c0942174135bbf82a586", features = ["json", "compress"] }
+corten = { package = "corten-run", git = "https://github.com/corten-run/corten", rev = "282ab54baae279928565e5feba48da5655f1b5d2", features = ["json", "compress"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: a fraction in a posted document is read as the double it names.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 

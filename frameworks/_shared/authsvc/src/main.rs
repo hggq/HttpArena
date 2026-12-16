@@ -33,6 +33,11 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+// musl's malloc serializes every allocation on one lock, so with the
+// default allocator more Tokio workers verified fewer tokens per second.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Clone)]
 struct AppState {
     secret: Vec<u8>,

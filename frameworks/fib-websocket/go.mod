@@ -2,4 +2,4 @@ module httparena/fib-websocket
 
 go 1.27.3
 
-require github.com/lesismal/fib v1.8.0
+require github.com/lesismal/fib v1.13.0

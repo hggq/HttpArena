@@ -3,7 +3,7 @@
   "info": {
     "title": "HTTP Arena API",
     "version": "2.0.0",
-    "description": "Endpoint contract for HTTP Arena benchmark implementations.\n\nEach path is used by one or more test profiles. Frameworks must implement the endpoints for every profile they subscribe to in `meta.json`, following the **Standard** or **Tuned** rules documented per operation (plus the **Engine** or **Infrastructure** rules where an entry is of that kind). The validation script (`validate.sh`) runs these endpoints against a live server before any benchmark results are accepted. Most parameters it sends are drawn at random on every run, so a response prepared in advance cannot pass.\n\nAll numeric fields are integers - no floats. JSON responses use lowercase field names. Endpoints that query Postgres return HTTP 200 with an empty list rather than an error when no rows match or the database is unavailable.\n\n**Port mapping:**\n- `8080` - HTTP/1.1 plaintext (baseline, limited-conn, async, json-comp, async-db, fortunes, the latency profiles and the WebSocket profiles) and cleartext HTTP/2 for gRPC (unary-grpc)\n- `8081` - HTTP/1.1 + TLS, ALPN `http/1.1` (json-tls, static-tls, 8gbit)\n- `8082` - HTTP/2 cleartext with prior knowledge (baseline-h2c, json-h2c)\n- `8443` - HTTP/2 + TLS over TCP (baseline-h2, static-h2, unary-grpc-tls) and HTTP/3 over QUIC on UDP (baseline-h3, static-h3)\n- `9000` - opt-in TLS hardening listener (`\"tls_check\": true` in `meta.json`), HTTP/1.1 + TLS with its own certificate directory `/certs-tls`. Validation only, nothing is measured.\n\nTLS certificates are mounted at `/certs/server.crt` and `/certs/server.key`. The dataset is mounted at `/data/dataset.json` and the static files at `/data/static/`.\n\n**gRPC** and **WebSocket** endpoints cannot be fully modeled in OpenAPI 3.0; their contracts are described in the operation descriptions and linked documentation.\n\nGateway and production-stack endpoints are documented in the separate [gateway spec](/openapi-gateway.json).",
+    "description": "Endpoint contract for HTTP Arena benchmark implementations.\n\nEach path is used by one or more test profiles. Frameworks must implement the endpoints for every profile they subscribe to in `meta.json`, following the **Standard** or **Tuned** rules documented per operation (plus the **Engine** or **Infrastructure** rules where an entry is of that kind). The validation script (`validate.sh`) runs these endpoints against a live server before any benchmark results are accepted. Most parameters it sends are drawn at random on every run, so a response prepared in advance cannot pass.\n\nAll numeric fields are integers - no floats. JSON responses use lowercase field names. Endpoints that query Postgres return HTTP 200 with an empty list rather than an error when no rows match or the database is unavailable.\n\n**Port mapping:**\n- `8080` - HTTP/1.1 plaintext (baseline, limited-conn, async, json-comp, async-db, fortunes, the latency profiles and the WebSocket profiles) and cleartext HTTP/2 for gRPC (unary-grpc)\n- `8081` - HTTP/1.1 + TLS, ALPN `http/1.1` (json-tls, static-tls, 8gbit)\n- `8082` - HTTP/2 cleartext with prior knowledge (baseline-h2c, json-h2c)\n- `8443` - HTTP/2 + TLS over TCP (baseline-h2, static-h2, unary-grpc-tls) and HTTP/3 over QUIC on UDP (baseline-h3, static-h3)\n- `9000` - opt-in TLS hardening listener (`\"tls_check\": true` in `meta.json`), HTTP/1.1 + TLS with its own certificate directory `/certs-tls`. Validation only, nothing is measured.\n\nTLS certificates are mounted at `/certs/server.crt` and `/certs/server.key`. The dataset is mounted at `/data/dataset.json` and the static files at `/data/static/`.\n\nThe **gRPC** call is described in protobuf, in [`requests/benchmark.proto`](https://github.com/http-arena/HttpArena/blob/main/requests/benchmark.proto), and **WebSocket** endpoints cannot be fully modeled in OpenAPI 3.0: their contracts are described in the operation descriptions and linked documentation.\n\nGateway and production-stack endpoints are documented in the separate [gateway spec](/openapi-gateway.json).",
     "contact": {
       "name": "HTTP Arena on GitHub",
       "url": "https://github.com/MDA2AV/HttpArena"
@@ -405,9 +405,24 @@
         "tags": [
           "JSON Round Trip"
         ],
-        "summary": "Parse a posted JSON document of any structure and send it back",
-        "description": "Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.\n\nThe benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.\n\nValidation draws its documents at random on every run and compares every value, with its type, against the document sent.\n\n**Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.\n\n**Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.",
+        "summary": "Parse a posted JSON document of any structure, reorder its arrays and send it back",
+        "description": "Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits), reverses every array in it at every depth, rotates it right by `k` places (`k` modulo its length), and sends the document back. Key order, whitespace and number notation are free; nothing else may change.\n\nThe benchmark posts 4,096 premade bodies of 2 to 24 KiB, with thousands of structures between them (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.\n\nValidation draws its documents at random on every run and compares every value, with its type, against the document sent.\n\n**Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.\n\n**Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.",
         "operationId": "jsonPost",
+        "parameters": [
+          {
+            "name": "k",
+            "in": "query",
+            "required": true,
+            "description": "How far every array of the document is rotated right after it is reversed, modulo its length. A different random number on every request.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "maximum": 999999999,
+              "example": 2
+            }
+          }
+        ],
         "externalDocs": {
           "description": "Implementation Guidelines",
           "url": "https://http-arena.com/docs/test-profiles/h1/json/implementation/"
@@ -671,31 +686,10 @@
             "name": "filename",
             "in": "path",
             "required": true,
-            "description": "Asset filename",
+            "description": "A file of `/data/static`, such as `reset.css`. A name that is not there gets `404`.",
             "schema": {
               "type": "string",
-              "enum": [
-                "reset.css",
-                "layout.css",
-                "theme.css",
-                "components.css",
-                "utilities.css",
-                "analytics.js",
-                "helpers.js",
-                "app.js",
-                "vendor.js",
-                "router.js",
-                "header.html",
-                "footer.html",
-                "regular.woff2",
-                "bold.woff2",
-                "logo.svg",
-                "icon-sprite.svg",
-                "hero.webp",
-                "thumb1.webp",
-                "thumb2.webp",
-                "manifest.json"
-              ],
+              "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)+$",
               "example": "reset.css"
             }
           },
@@ -1302,71 +1296,6 @@
           }
         }
       }
-    },
-    "/benchmark.BenchmarkService/GetSum": {
-      "servers": [
-        {
-          "url": "http://localhost:8080",
-          "description": "HTTP/2 cleartext, prior-knowledge (unary-grpc)"
-        },
-        {
-          "url": "https://localhost:8443",
-          "description": "HTTP/2 + TLS, ALPN h2 (unary-grpc-tls)"
-        }
-      ],
-      "post": {
-        "tags": [
-          "gRPC Unary"
-        ],
-        "summary": "gRPC unary - sum two integers",
-        "description": "Unary gRPC RPC over HTTP/2: cleartext (h2c, prior-knowledge) on port 8080 for **unary-grpc**, and TLS (ALPN `h2`) on port 8443 for **unary-grpc-tls**. The server implements `BenchmarkService/GetSum` defined in the shared proto (`requests/benchmark.proto`):\n\n```protobuf\nsyntax = \"proto3\";\npackage benchmark;\n\nservice BenchmarkService {\n  rpc GetSum (SumRequest) returns (SumReply);\n}\nmessage SumRequest { int32 a = 1; int32 b = 2; }\nmessage SumReply   { int32 result = 1; }\n```\n\nThe load generator (h2load, 256 and 1,024 connections × 100 streams) sends a pre-encoded 9-byte gRPC frame (`00 00000004 08011002` for `SumRequest{a=1,b=2}`) with `content-type: application/grpc` and `te: trailers`. Validation sends randomized operands, decodes the reply and requires `grpc-status: 0`; server reflection is not required.\n\nOpenAPI 3.0 cannot model binary protobuf framing. The `application/grpc` body shown here represents the wire format conceptually - refer to the proto definition and linked docs for the exact binary encoding.\n\n**Standard:** Must use the standard gRPC library for the language with default configuration. No custom protobuf serialization.\n\n**Tuned:** May optimize gRPC channel settings, thread pools, and use custom protobuf serialization.",
-        "operationId": "grpcGetSum",
-        "externalDocs": {
-          "description": "Implementation Guidelines",
-          "url": "https://http-arena.com/docs/test-profiles/grpc/unary/implementation/"
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/grpc": {
-              "schema": {
-                "$ref": "#/components/schemas/SumRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "gRPC OK (`grpc-status: 0`, sent as a trailer). Response body is a length-prefixed, protobuf-encoded `SumReply`, e.g. `00 00000002 0803` for `result = 3`.",
-            "headers": {
-              "content-type": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "application/grpc"
-                  ]
-                }
-              },
-              "grpc-status": {
-                "description": "gRPC status code, sent as a trailer. `0` = OK.",
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "0"
-                  ]
-                }
-              }
-            },
-            "content": {
-              "application/grpc": {
-                "schema": {
-                  "$ref": "#/components/schemas/SumReply"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -1556,42 +1485,6 @@
             "format": "int32",
             "description": "Number of items returned (equals `items.length`).",
             "example": 20
-          }
-        }
-      },
-      "SumRequest": {
-        "type": "object",
-        "description": "Protobuf `SumRequest` message for the `GetSum` RPC. Over the wire this is a binary gRPC DATA frame - the JSON representation here is for documentation only.\n\n```protobuf\nmessage SumRequest { int32 a = 1; int32 b = 2; }\n```",
-        "additionalProperties": false,
-        "required": [
-          "a",
-          "b"
-        ],
-        "properties": {
-          "a": {
-            "type": "integer",
-            "format": "int32",
-            "example": 1
-          },
-          "b": {
-            "type": "integer",
-            "format": "int32",
-            "example": 2
-          }
-        }
-      },
-      "SumReply": {
-        "type": "object",
-        "description": "Protobuf `SumReply` response message with `result = a + b`. Over the wire this is a binary gRPC DATA frame. proto3 omits the field when `result` is 0.\n\n```protobuf\nmessage SumReply { int32 result = 1; }\n```",
-        "additionalProperties": false,
-        "required": [
-          "result"
-        ],
-        "properties": {
-          "result": {
-            "type": "integer",
-            "format": "int32",
-            "example": 3
           }
         }
       },

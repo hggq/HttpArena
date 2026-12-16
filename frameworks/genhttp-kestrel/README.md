@@ -20,6 +20,7 @@ Lightweight embeddable C# web server using the GenHTTP library on the internal e
 | `/json` | GET | Processes 50-item dataset, serializes JSON |
 | `/compression` | GET | Gzip-compressed large JSON response |
 | `/db` | GET | SQLite range query with JSON response |
+| `/json?k=<k>` | POST | Any JSON document in (bound as a `JsonNode`), every array reordered by `k`, written back |
 | `/echo` | POST | Returns the request body back verbatim |
 | `/spec`, `/spec/headers` | GET, HEAD, OPTIONS, POST | The compliance route ([contract](https://http-arena.com/docs/test-profiles/compliance/)) for the h1 and h2 suites |
 | `/static/{filename}` | GET | Serves preloaded static files with MIME types |

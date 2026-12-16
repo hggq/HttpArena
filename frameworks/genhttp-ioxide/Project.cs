@@ -1,5 +1,8 @@
 using GenHTTP.Api.Content;
 
+using GenHTTP.Modules.Conversion;
+using GenHTTP.Modules.Conversion.Serializers;
+using GenHTTP.Modules.Conversion.Serializers.Json;
 using GenHTTP.Modules.IO;
 using GenHTTP.Modules.Files;
 using GenHTTP.Modules.Layouting;
@@ -29,7 +32,7 @@ public static class Project
                         .AddService<Baseline>("baseline2")
                         .AddService<Echo>("echo")
                         .AddService<Spec>("spec")
-                        .Add("json", ServiceResource.From<Json>().Add(CompressedContent.Default()))
+                        .Add("json", ServiceResource.From<Json>().Serializers(JsonSerialization()).Add(CompressedContent.Default()))
                         .Add("delay", new DelayBuilder());
 
         // async-db and crud require a configured Postgres (DATABASE_URL).
@@ -44,6 +47,17 @@ public static class Project
 
         return app.AddStaticFiles()
                   .AddWebsocket();
+    }
+
+    // GenHTTP's defaults read keys case-insensitively, so a JsonNode body
+    // holding both "Name" and "name" would fail
+    private static SerializationBuilder JsonSerialization()
+    {
+        var options = JsonFormat.GetDefaultOptions();
+
+        options.PropertyNameCaseInsensitive = false;
+
+        return Serialization.Default(options);
     }
 
     private static LayoutBuilder AddStaticFiles(this LayoutBuilder app)

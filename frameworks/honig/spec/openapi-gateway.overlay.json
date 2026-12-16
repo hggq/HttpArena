@@ -1,0 +1,27 @@
+{
+  "overlay": "1.2.0",
+  "info": {
+    "title": "The X-User-Id header that the edge sets on GET /api/me",
+    "version": "1.0.0"
+  },
+  "actions": [
+    {
+      "target": "$.paths['/api/me'].get",
+      "update": {
+        "parameters": [
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "description": "The `sub` claim of the verified JWT, set by the edge from authsvc's answer.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "example": 42
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

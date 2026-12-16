@@ -16,7 +16,7 @@
   "enabled": true,
   "tests": [
     "baseline", "limited-conn", "latency-1m", "latency-10k",
-    "connections-1m", "json-tls", "async"
+    "connections-1m", "uneven-con", "json", "json-comp", "json-tls", "8gbit", "static-tls", "async"
   ],
   "maintainers": ["m0ver"]
 }

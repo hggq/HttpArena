@@ -1,7 +1,9 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using GenHTTP.Api.Content;
 using GenHTTP.Api.Protocol;
+using GenHTTP.Modules.Reflection;
 using GenHTTP.Modules.Webservices;
 
 namespace genhttp.Tests;
@@ -27,6 +29,10 @@ public class Json
 
         return null;
     }
+
+    // POST /json?k=<k> (the json profile): any document in, every array reordered by k
+    [ResourceMethod(Method.Post)]
+    public JsonNode? Reorder(JsonNode body, uint k) => JsonArrays.Reorder(body, k);
 
     [ResourceMethod(":count")]
     public ListWithCount<ProcessedItem> Compute(int count, int m = 1)

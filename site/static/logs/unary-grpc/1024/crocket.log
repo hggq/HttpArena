@@ -1,0 +1,2 @@
+crocket: listening on http://0.0.0.0:8080 (32 event loops, 128 workers, h2 with prior knowledge)
+{"ts":"2026-12-15T14:16:16.269Z","level":"info","msg":"benchmark_service::get_sum runs on the event loops from now on: 1000 runs in a row each took under 100 us","request_id":"dce3a9bf0ce67816c3ce40566d9c8ec8","route":"/benchmark.BenchmarkService/GetSum","handler":"benchmark_service::get_sum","function":"benchmark_service::get_sum","runs":1000,"limit_us":100}

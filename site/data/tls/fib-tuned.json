@@ -1,0 +1,5 @@
+{
+  "framework": "fib-tuned",
+  "tls": "pass",
+  "check": "pass"
+}

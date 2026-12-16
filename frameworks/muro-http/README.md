@@ -49,10 +49,11 @@ What the entry does:
   matches method and path. It reads the JSON count with `muro_http_param`
   and `a`, `b` and `m` with `muro_http_query_get`. The library also has a
   middleware pipeline (`muro_http_use`, `muro_http_route_use`), which this
-  entry does not install. POST bodies on `/baseline11`, `/baseline2`,
-  `/echo` and `/spec` are still collected by the handler itself, which copies
-  a buffered body or reads a streamed one in chunks, so the entry declares
-  `"request": false` in `completeness`.
+  entry does not install. POST bodies are read through the library's
+  request body accessors: `/baseline11` and `/baseline2` use
+  `muro_http_body_copy` for a short body and `muro_http_body_take` when the
+  body is streamed or does not fit that buffer, `/echo` uses
+  `muro_http_body_take`, and `/spec/headers` uses `muro_http_body_discard`.
 - `/json/{count}` is answered by `src/json_arena.c` and gzipped
   with libdeflate (level 1, bodies of 256 bytes and up).
 - `/static/<name>` is served by the static handler in `src/` (`static_serve.c`,
@@ -60,6 +61,13 @@ What the entry does:
   `.br` and `.gz` siblings are cached in the process, the cache follows the
   directory (inotify, with a stat on lookup otherwise), and a replaced file
   changes the next response.
+- `/delay/{ms}` is registered on the router and answers 200 with `ms` as
+  `text/plain` after `ms` milliseconds. The wait is the host's per-connection
+  timer (`MuroHttpResponse.delay_ms`), so other connections keep being served.
+  `ms` is 1 to 9 decimal digits and at most 600000; anything else is 400, and
+  any other method is 405 with `Allow: GET`.
+- Absolute-form request targets (`GET http://host/path HTTP/1.1`) are accepted on
+  HTTP/1.1 and HTTP/1.0, as RFC 9112 §3.2.2 requires.
 
 Not implemented by muro-http today: HTTP/3, gRPC, WebSocket on the HTTP port in
 this entry, a Postgres client. The entry does not subscribe to the profiles

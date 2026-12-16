@@ -16,6 +16,7 @@ the engine changes.
 | `/baseline11`, `/baseline2` | `Baseline` webservice: sums the query values and the request body |
 | `/pipeline` | A static `ok` resource |
 | `/json/{count}` | `Json` webservice, with Brotli compression on this route only |
+| `/json?k=<k>` (POST) | `Json` webservice: any JSON document in (bound as a `JsonNode`), every array reordered by `k` |
 | `/static/...` | `Assets`, which serves the pre-compressed `.br` files itself |
 | `/echo` | `Echo` webservice: returns the request body unchanged |
 | `/delay` | A plain `IHandler` that waits on an ioxide ring timer (`ioxide.timer`) |

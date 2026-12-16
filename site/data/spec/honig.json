@@ -1,0 +1,24 @@
+{
+  "framework": "honig",
+  "dir": "honig",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d91311d",
+      "passed": 169,
+      "total": 170,
+      "warnings": 22,
+      "failed": [
+        {
+          "id": "COMP-HEAD-CL-MATCHES-GET",
+          "test": "Content-Length in a HEAD response, if sent, must equal the length of the GET response content",
+          "expected": "HEAD Content-Length absent or equal to GET content length",
+          "got": "200, connection left open",
+          "rfc": "RFC 9110 \u00a78.6",
+          "level": "Must",
+          "note": "HEAD Content-Length 0, but GET content is 7 octets"
+        }
+      ]
+    }
+  }
+}

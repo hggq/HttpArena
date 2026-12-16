@@ -10,7 +10,7 @@
     "response": true
   },
   "engine": "corten",
-  "description": "Corten is a server-rendered web framework running on Corten's own HTTP/1.1 connection. Uses typed routes for paths and query parameters, Json for JSON, and Corten's own per-request compression, with every App default (security headers, host and origin checks, deadlines) left on. Built with fat LTO, one codegen unit and Corten's opt-in profile-guided optimization. Training uses HttpArena's own request values (baseline POST body 20; 10 ms delays; JSON counts and multipliers; gzip, br; and 10 KiB TLS echoes), with varied baseline query values and generated data and echo bytes. Runs with jemalloc as in the starter image.",
+  "description": "Corten is a server-rendered web framework running on Corten's own HTTP/1.1 connection. Uses typed routes for paths and query parameters, Json for JSON bodies and responses, and Corten's own per-request compression, with the default security headers, host and origin checks, and deadlines. The json profile's documents are read into serde_json's Value, with serde_json's float_roundtrip feature on so every fraction comes back as the same double. Both listeners use the documented per-core event loops for concurrent timers and I/O on Linux. Built with fat LTO, one codegen unit and Corten's opt-in profile-guided optimization. Training uses HttpArena's own request values (baseline POST body 20; 10 ms delays; JSON counts and multipliers; gzip, br; and 10 KiB TLS echoes), with varied baseline query values and generated data, echo bytes and JSON documents. Runs with jemalloc as in the starter image.",
   "repo": "https://github.com/corten-run/corten",
   "website": "https://corten.run",
   "enabled": true,
@@ -23,6 +23,7 @@
     "latency-1m",
     "latency-10k",
     "connections-1m",
+    "json",
     "json-comp",
     "json-tls",
     "8gbit"

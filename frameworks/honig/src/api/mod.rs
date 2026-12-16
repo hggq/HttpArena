@@ -6,7 +6,7 @@
 //! All numeric fields are integers - no floats. JSON responses use lowercase field names. Endpoints that query Postgres return HTTP 200 with an empty list rather than an error when no rows match or the database is unavailable.
 //!
 //! **Port mapping:**
-//! - `8080` - HTTP/1.1 plaintext (baseline, limited-conn, pipelined, async, json-comp, async-db, fortunes, the latency profiles and the WebSocket profiles) and cleartext HTTP/2 for gRPC (unary-grpc)
+//! - `8080` - HTTP/1.1 plaintext (baseline, limited-conn, async, json-comp, async-db, fortunes, the latency profiles and the WebSocket profiles) and cleartext HTTP/2 for gRPC (unary-grpc)
 //! - `8081` - HTTP/1.1 + TLS, ALPN `http/1.1` (json-tls, static-tls, 8gbit)
 //! - `8082` - HTTP/2 cleartext with prior knowledge (baseline-h2c, json-h2c)
 //! - `8443` - HTTP/2 + TLS over TCP (baseline-h2, static-h2, unary-grpc-tls) and HTTP/3 over QUIC on UDP (baseline-h3, static-h3)
@@ -42,8 +42,9 @@
 )]
 #![allow(
     clippy::struct_excessive_bools,
+    clippy::struct_field_names,
     clippy::type_complexity,
-    reason = "the description decides its flags and how deep its maps and lists nest"
+    reason = "the description decides its flags, its property names and how deep its maps and lists nest"
 )]
 #![allow(
     clippy::zero_sized_map_values,
@@ -58,13 +59,13 @@
     clippy::missing_const_for_fn,
     reason = "a binary keeps the functions of a library"
 )]
-pub(crate) mod operations;
+pub(crate) use ::honig::{
+    ApiError, Blob, BuildError, ClientError, HandlerRequest, Operation, Rejection,
+    Request, Response, SatisfiedSecurity, ServerUrl, Set, Unset, http,
+};
 pub(crate) mod types;
+pub(crate) mod operations;
 pub(crate) mod server;
 pub(crate) use server::{
     Api, Context, OperationRequest, RejectedRequest, Server, Problem,
-};
-pub(crate) use ::honig::{
-    ApiError, Blob, BuildError, ClientError, HandlerRequest, Operation, Rejection,
-    Request, Response, SatisfiedSecurity, ServerUrl, http,
 };

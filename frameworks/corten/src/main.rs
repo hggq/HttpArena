@@ -1,6 +1,6 @@
 //! The HttpArena entry for Corten (https://www.http-arena.com).
 //!
-//! Requests use Corten's typed routes, `Json` responses and per-request compression.
+//! Requests use Corten's typed routes, `Json` bodies and responses and per-request compression.
 //! All routes keep Corten's default stages. The entry uses Tokio for waits and to bind
 //! the separate TLS listeners, and rustls for TLS.
 use std::io;
@@ -13,6 +13,7 @@ use corten::http::{Bytes, HeaderMap, IntoResponse, Response, header};
 use corten::prelude::*;
 use corten::{Media, ToJson};
 use serde::Deserialize;
+use serde_json::Value;
 
 /// One item of /data/dataset.json.
 #[derive(Deserialize)]
@@ -64,14 +65,11 @@ mod url {
     #[route("/")]
     pub struct Root;
 
-    #[route("/baseline11", get = baseline, post = baseline)]
+    #[route("/baseline11", get = baseline_get, post = baseline)]
     pub struct Baseline {
         pub a: Option<i64>,
         pub b: Option<i64>,
     }
-
-    #[route("/pipeline", get = pipeline)]
-    pub struct Pipeline;
 
     #[route("/delay/{ms}", get = delay)]
     pub struct Delay {
@@ -84,6 +82,11 @@ mod url {
         pub m: Option<i64>,
     }
 
+    #[route("/json", post = json_document)]
+    pub struct JsonDocument {
+        pub k: usize,
+    }
+
     #[route("/echo", post = echo)]
     pub struct Echo;
 
@@ -94,15 +97,16 @@ mod url {
     pub struct SpecHeaders;
 }
 
-/// baseline, limited-conn and the latency tests: the sum of the query values, plus the number
-/// in the body when there is one.
+/// baseline, limited-conn and the latency tests, GET: the sum of the query values. A GET sends
+/// no body, so this handler takes none and skips reading one.
+async fn baseline_get(Params(at): Params<url::Baseline>) -> String {
+    (at.a.unwrap_or(0) + at.b.unwrap_or(0)).to_string()
+}
+
+/// The same tests, POST: the sum of the query values plus the number in the body.
 async fn baseline(Params(at): Params<url::Baseline>, body: String) -> String {
     let number = body.trim().parse::<i64>().unwrap_or(0);
     (at.a.unwrap_or(0) + at.b.unwrap_or(0) + number).to_string()
-}
-
-async fn pipeline() -> &'static str {
-    "ok"
 }
 
 /// async: wait as long as the path says without holding a thread.
@@ -132,6 +136,31 @@ async fn json(Params(at): Params<url::JsonItems>) -> Json<Items<'static>> {
         })
         .collect();
     Json(Items { items, count })
+}
+
+/// json: the posted document with every array in it reordered by `k`.
+async fn json_document(Params(at): Params<url::JsonDocument>, Json(mut document): Json<Value>) -> Json<Value> {
+    reorder(&mut document, at.k);
+    Json(document)
+}
+
+/// Reverse every array, at every depth, then rotate it right by `k` modulo its length.
+/// serde_json reads at most 128 levels, so this goes no deeper.
+fn reorder(value: &mut Value, k: usize) {
+    match value {
+        Value::Array(items) => {
+            items.reverse();
+            if let Some(places) = k.checked_rem(items.len()) {
+                items.rotate_right(places);
+            }
+            items.iter_mut().for_each(|item| reorder(item, k));
+        }
+        Value::Object(members) => members.values_mut().for_each(|member| reorder(member, k)),
+        // serde_json reads the integer `-0` as the double -0.0 and would write `-0.0`. No
+        // fraction in a document is whole, so a zero double was sent as an integer.
+        Value::Number(number) if number.is_f64() && number.as_f64() == Some(0.0) => *value = Value::from(0),
+        _ => {}
+    }
 }
 
 /// 8gbit and protocol compliance: the body back as it came.
@@ -174,7 +203,7 @@ async fn spec_headers(headers: HeaderMap, _: Bytes) -> Media {
 }
 
 fn app() -> App {
-    App::new(Routes::new()).api(url::api)
+    App::new(Routes::new()).api(url::api).per_core()
 }
 
 /// The certificate HttpArena mounts for the profiles over TLS, when it is there.

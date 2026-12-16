@@ -1,6 +1,9 @@
 ﻿using GenHTTP.Api.Content;
 
 using GenHTTP.Modules.Compression.Algorithms;
+using GenHTTP.Modules.Conversion;
+using GenHTTP.Modules.Conversion.Serializers;
+using GenHTTP.Modules.Conversion.Serializers.Json;
 using GenHTTP.Modules.IO;
 using GenHTTP.Modules.Files;
 using GenHTTP.Modules.Layouting;
@@ -26,7 +29,7 @@ public static class Project
                         .AddService<Baseline>("baseline2")
                         .AddService<Echo>("echo")
                         .AddService<Spec>("spec")
-                        .AddService<Json>("json")
+                        .AddService<Json>("json", serializers: JsonSerialization())
                         .AddService<Delay>("delay")
                         .AddService<AsyncDatabase>("async-db")
                         .Add("crud", crud)
@@ -34,6 +37,17 @@ public static class Project
                         .AddWebsocket();
 
         return app;
+    }
+
+    // GenHTTP's defaults read keys case-insensitively, so a JsonNode body
+    // holding both "Name" and "name" would fail
+    private static SerializationBuilder JsonSerialization()
+    {
+        var options = JsonFormat.GetDefaultOptions();
+
+        options.PropertyNameCaseInsensitive = false;
+
+        return Serialization.Default(options);
     }
 
     private static LayoutBuilder AddStaticFiles(this LayoutBuilder app)

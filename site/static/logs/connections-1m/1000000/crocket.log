@@ -1,0 +1,2 @@
+crocket: listening on http://0.0.0.0:8080 (32 event loops, 128 workers, h2 with prior knowledge)
+{"ts":"2026-12-15T14:26:42.964Z","level":"info","msg":"arena::baseline_get runs on the event loops from now on: 1000 runs in a row each took under 100 us","request_id":"a3fcd213f4fd5dd2a96fe256b1160061","route":"/baseline11","handler":"arena::baseline_get","function":"arena::baseline_get","runs":1000,"limit_us":100}

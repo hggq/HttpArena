@@ -3,7 +3,11 @@
     dead_code,
     reason = "a binary serves part of the API: its webhooks and callbacks may go unused"
 )]
-use ::honig::__private;
+use ::honig::__private::{
+    self, Arrived, BoxFuture, Call, Node, OperationSpec, Operations, Routed, Sealed,
+    Spans, Verdict, allowed_methods, find_method, node, normalize_path, not_implemented,
+    problem_error, refuse,
+};
 use super::operations as ops;
 use ::honig::ApiError;
 use std::future::Future;
@@ -29,7 +33,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::baseline_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::baseline_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Returns `a + b + body` as plain text with `Content-Type: text/plain`. The load generator sends bodies framed with both `Content-Length` and chunked `Transfer-Encoding`, and does not send a `Content-Type` header; both framings must be handled correctly.
     ///
@@ -45,23 +49,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::baseline_post::HandlerRequest,
     ) -> impl Future<Output = Result<ops::baseline_post::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
-    }
-    /// Returns the fixed plain-text string `ok` with `Content-Type: text/plain`. Used exclusively by the pipelined profile, where the load generator sends 16 requests back-to-back on each connection before awaiting responses. The trivial response body removes application-level variance so the benchmark measures pure HTTP pipeline handling throughput.
-    ///
-    /// **Standard:** Must use the framework standard request handling. No custom pipeline batching or read-ahead optimizations.
-    ///
-    /// **Tuned:** May implement custom pipeline batching, read buffer optimizations, or framework-specific pipelining flags.
-    ///
-    /// **Infrastructure:** Configuration is free. Each request in a batch must produce its own response; coalescing the batch into one pre-built buffer, or answering from a cache keyed on the request line, is not allowed.
-    ///
-    /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/pipelined/implementation/>)
-    fn pipeline_get(
-        &self,
-        req: ops::pipeline_get::HandlerRequest,
-    ) -> impl Future<Output = Result<ops::pipeline_get::Response, ApiError>> + Send {
-        _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Parses `{ms}` from the path, waits that long, and responds with the parsed number as the body and `Content-Type: text/plain`. `GET /delay/0` is a valid request that must answer immediately with `0`.
     ///
@@ -81,7 +69,25 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::delay_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::delay_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
+    }
+    /// Used by **json** (port 8080, HTTP/1.1). The body is a JSON object or array whose structure the server does not know in advance: every body has a shape of its own. The server parses it into its dynamic JSON type (a document model: no class of its own fits) and sends the same document back. Key order, whitespace and number notation are free; nothing else may change.
+    ///
+    /// The benchmark posts 23 premade bodies of 2 to 24 KiB, each with a structure of its own (`requests/json/`, written by `scripts/json_bodies.py`), 25 requests a connection, at 4096 connections: one 15 s warm-up round, then three 15 s runs, the best kept. An entry must not assume any key, type or shape. What every document keeps to: an object or array at the root, nesting up to 32 levels, any string as a key (case matters: `Name` and `name` are two keys), integers written without a fraction or exponent and within 2^53 - 1, every other number with a fraction (never whole), strings of any content, and bodies up to 1 MiB. Integers come back as integers, fractions as the same doubles, and `true`, `false`, `null`, `{}` and `[]` as they were. A body that is not JSON gets a 4xx.
+    ///
+    /// Validation draws its documents at random on every run and compares every value, with its type, against the document sent.
+    ///
+    /// **Standard:** Must read the body with the framework's own request binding or its standard JSON library into that library's document model, and write the response with the framework's standard JSON serializer. Parsed and serialized on every request: no caches of parsed bodies or responses, and nothing copied from the request's bytes.
+    ///
+    /// **Tuned:** Any JSON library. The whole body must still be parsed into a data structure and the response serialized from it on every request: no caches, nothing copied or spliced from the request's bytes.
+    ///
+    /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/h1/json/implementation/>)
+    fn json_post(
+        &self,
+        req: ops::json_post::HandlerRequest,
+    ) -> impl Future<Output = Result<ops::json_post::Response, ApiError>> + Send {
+        _ = req;
+        std::future::ready(Err(not_implemented()))
     }
     /// Returns the first `count` items (1-50) from the pre-loaded dataset (`/data/dataset.json`), unchanged, each with a computed `total` field (`price × quantity × m`). Responds with `Content-Type: application/json`. The `count` field in the response must equal the route parameter.
     ///
@@ -105,7 +111,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::json_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::json_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Reads the request body and writes the same bytes back, unchanged, with `Content-Type: application/octet-stream`. Used by the **8gbit** profile over HTTP/1.1 + TLS on port 8081: 10 KB bodies with `Content-Length`, a fixed offered rate of 50,000 req/s over 512 connections. The profile is scored on CPU per request and latency, gated on holding the rate.
     ///
@@ -125,7 +131,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::echo_post::HandlerRequest,
     ) -> impl Future<Output = Result<ops::echo_post::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Serves one of 20 static assets from `/data/static/` with the `Content-Type` matching the file extension (e.g. `text/css`, `application/javascript`, `application/json`). Missing files return `404`. The load generator round-robins across all 20 URIs with `Accept-Encoding: br;q=1, gzip;q=0.8`.
     ///
@@ -151,7 +157,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::static_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::static_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Executes `SELECT id, name, category, price, quantity, active, tags, rating_score, rating_count FROM items WHERE price BETWEEN $1 AND $2 LIMIT $3` asynchronously, restructures `rating_score`/`rating_count` into a nested `rating` object, and serializes the result as JSON with `Content-Type: application/json`.
     ///
@@ -169,7 +175,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::async_db_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::async_db_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// On each request:
     ///
@@ -192,7 +198,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::fortunes_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::fortunes_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Same sum computation as `/baseline11`, returned as plain text with `Content-Type: text/plain`, used by the HTTP/2 and HTTP/3 profiles. The benchmark sends `GET /baseline2?a=1&b=1`:
     ///
@@ -214,7 +220,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::baseline2_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::baseline2_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Upgrades the connection to the WebSocket protocol (RFC 6455). After the `101 Switching Protocols` response, the server echoes every received message back unchanged, with the same opcode - text frames as text, binary frames as binary. The load generator sends text frames containing `"hello"` (5 bytes):
     ///
@@ -236,7 +242,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::ws_upgrade::HandlerRequest,
     ) -> impl Future<Output = Result<ops::ws_upgrade::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Answers `200` with a fixed `text/plain` body of at least 5 bytes (the reference implementation answers `spec ok`). The content does not matter; the length does - h2spec skips one of its flow-control tests when the body is shorter than 5 bytes.
     ///
@@ -254,7 +260,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::spec_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::spec_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Reads the request body through the framework's normal body API and writes the same bytes back with `Content-Type: application/octet-stream`. `Content-Length` and chunked framing, any size, empty included (`200` with an empty body), with or without a `Content-Type` on the request.
     ///
@@ -272,7 +278,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::spec_post::HandlerRequest,
     ) -> impl Future<Output = Result<ops::spec_post::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Answers `200` with `Allow: GET, HEAD, POST, OPTIONS`. A request body, if one is sent, is read and discarded - one of the probe's smuggling tests sends OPTIONS with conflicting framing headers and a body.
     ///
@@ -282,7 +288,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::spec_options::HandlerRequest,
     ) -> impl Future<Output = Result<ops::spec_options::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The headers `GET /spec` would send, and no body.
     ///
@@ -292,7 +298,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::spec_head::HandlerRequest,
     ) -> impl Future<Output = Result<ops::spec_head::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Every request header the server received, one per line as `Name: Value`, in any order, names in whatever case the framework keeps them. The probe's normalization tests read this back to see what the server did with a malformed header name.
     ///
@@ -302,7 +308,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::spec_headers_get::HandlerRequest,
     ) -> impl Future<Output = Result<ops::spec_headers_get::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Every request header the server received, one per line as `Name: Value`, in any order, names in whatever case the framework keeps them. The probe's normalization tests read this back to see what the server did with a malformed header name. The request body is read and discarded.
     ///
@@ -314,7 +320,30 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         Output = Result<ops::spec_headers_post::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
+    }
+    /// Used by the **resilience** suite (port 8080, HTTP/1.1) for its parser attacks. Each attack floods one crafted body on up to 32,768 connections in a 4 GiB, 2 CPU box, and records a [verdict](https://http-arena.com/docs/test-profiles/resilience/verdicts/): `survived`, `degraded`, `hung`, `crashed` or `oom-killed`:
+    ///
+    /// - `json-nesting-bomb`: `application/json`, 100,000 nested arrays
+    /// - `json-bignum`: `application/json`, one number of 100,000 digits
+    /// - `hashdos`: `application/x-www-form-urlencoded`, 100,000 keys
+    /// - `multipart-flood`: `multipart/form-data`, 50,000 parts
+    /// - `decompression-bomb`: `Content-Encoding: gzip`, 1 GiB of zeros once inflated
+    /// - `decomp-codec-bypass`: the same with `Content-Encoding: deflate`
+    ///
+    /// The server parses the body by its `Content-Type`: JSON into the JSON library's document model, a form into its fields, multipart into its parts, anything else (`application/octet-stream`) into bytes after request decompression. It answers `200` with any body; the body is not checked. Refusing a body (`400`, `413`, `415`) or closing the connection is a defense, not a failure.
+    ///
+    /// Before each attack the suite posts the form `a=1`: a `404`, `405` or `501` reports **no-endpoint**, and the attack is not scored.
+    ///
+    /// **Standard:** Must parse with the framework's standard facilities (request binding, form and multipart readers, request decompression), so the attacks measure its real parser limits.
+    ///
+    /// See also: Implementation Guidelines (<https://http-arena.com/docs/test-profiles/resilience/attacks/#the-parse-endpoint>)
+    fn parse_post(
+        &self,
+        req: ops::parse_post::HandlerRequest,
+    ) -> impl Future<Output = Result<ops::parse_post::Response, ApiError>> + Send {
+        _ = req;
+        std::future::ready(Err(not_implemented()))
     }
     /// Unary gRPC RPC over HTTP/2: cleartext (h2c, prior-knowledge) on port 8080 for **unary-grpc**, and TLS (ALPN `h2`) on port 8443 for **unary-grpc-tls**. The server implements `BenchmarkService/GetSum` defined in the shared proto (`requests/benchmark.proto`):
     ///
@@ -343,18 +372,18 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         req: ops::grpc_get_sum::HandlerRequest,
     ) -> impl Future<Output = Result<ops::grpc_get_sum::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
 }
 use super::operations::Operation;
-impl __private::Sealed for Operation {}
+impl Sealed for Operation {}
 impl ::honig::Operation for Operation {
-    fn op(self) -> &'static __private::OperationSpec {
+    fn op(self) -> &'static OperationSpec {
         match self {
             Self::BaselineGet => &BASELINE_GET_OP,
             Self::BaselinePost => &BASELINE_POST_OP,
-            Self::PipelineGet => &PIPELINE_GET_OP,
             Self::DelayGet => &DELAY_GET_OP,
+            Self::JsonPost => &JSON_POST_OP,
             Self::JsonGet => &JSON_GET_OP,
             Self::EchoPost => &ECHO_POST_OP,
             Self::StaticGet => &STATIC_GET_OP,
@@ -368,6 +397,7 @@ impl ::honig::Operation for Operation {
             Self::SpecHead => &SPEC_HEAD_OP,
             Self::SpecHeadersGet => &SPEC_HEADERS_GET_OP,
             Self::SpecHeadersPost => &SPEC_HEADERS_POST_OP,
+            Self::ParsePost => &PARSE_POST_OP,
             Self::GrpcGetSum => &GRPC_GET_SUM_OP,
         }
     }
@@ -387,12 +417,12 @@ impl Problem {
 }
 impl From<Problem> for ::honig::ApiError {
     fn from(problem: Problem) -> Self {
-        __private::problem_error(problem.0)
+        problem_error(problem.0)
     }
 }
 static METHODS: &[&[(&str, Operation)]] = &[
     &[("GET", Operation::BaselineGet), ("POST", Operation::BaselinePost)],
-    &[("GET", Operation::PipelineGet)],
+    &[("POST", Operation::JsonPost)],
     &[("POST", Operation::EchoPost)],
     &[("GET", Operation::AsyncDbGet)],
     &[("GET", Operation::FortunesGet)],
@@ -404,59 +434,60 @@ static METHODS: &[&[(&str, Operation)]] = &[
         ("OPTIONS", Operation::SpecOptions),
         ("HEAD", Operation::SpecHead),
     ],
+    &[("POST", Operation::ParsePost)],
     &[("GET", Operation::SpecHeadersGet), ("POST", Operation::SpecHeadersPost)],
     &[("POST", Operation::GrpcGetSum)],
     &[("GET", Operation::DelayGet)],
     &[("GET", Operation::JsonGet)],
     &[("GET", Operation::StaticGet)],
 ];
-static ROUTES: &[__private::Node] = &[
-    __private::node(
+static ROUTES: &[Node] = &[
+    node(
         &[
             ("ws", 7),
             ("echo", 3),
-            ("json", 14),
+            ("json", 2),
             ("spec", 8),
-            ("delay", 12),
+            ("delay", 13),
+            ("parse", 9),
             ("static", 16),
             ("async-db", 4),
             ("fortunes", 5),
-            ("pipeline", 2),
             ("baseline2", 6),
             ("baseline11", 1),
-            ("benchmark.BenchmarkService", 10),
+            ("benchmark.BenchmarkService", 11),
         ],
         &[],
-        __private::Node::NONE,
-        __private::Node::NONE,
+        Node::NONE,
+        Node::NONE,
     ),
-    __private::node(&[], &[], __private::Node::NONE, 0),
-    __private::node(&[], &[], __private::Node::NONE, 1),
-    __private::node(&[], &[], __private::Node::NONE, 2),
-    __private::node(&[], &[], __private::Node::NONE, 3),
-    __private::node(&[], &[], __private::Node::NONE, 4),
-    __private::node(&[], &[], __private::Node::NONE, 5),
-    __private::node(&[], &[], __private::Node::NONE, 6),
-    __private::node(&[("headers", 9)], &[], __private::Node::NONE, 7),
-    __private::node(&[], &[], __private::Node::NONE, 8),
-    __private::node(
-        &[("GetSum", 11)],
-        &[],
-        __private::Node::NONE,
-        __private::Node::NONE,
-    ),
-    __private::node(&[], &[], __private::Node::NONE, 9),
-    __private::node(&[], &[], 13, __private::Node::NONE),
-    __private::node(&[], &[], __private::Node::NONE, 10),
-    __private::node(&[], &[], 15, __private::Node::NONE),
-    __private::node(&[], &[], __private::Node::NONE, 11),
-    __private::node(&[], &[], 17, __private::Node::NONE),
-    __private::node(&[], &[], __private::Node::NONE, 12),
+    node(&[], &[], Node::NONE, 0),
+    node(&[], &[], 15, 1),
+    node(&[], &[], Node::NONE, 2),
+    node(&[], &[], Node::NONE, 3),
+    node(&[], &[], Node::NONE, 4),
+    node(&[], &[], Node::NONE, 5),
+    node(&[], &[], Node::NONE, 6),
+    node(&[("headers", 10)], &[], Node::NONE, 7),
+    node(&[], &[], Node::NONE, 8),
+    node(&[], &[], Node::NONE, 9),
+    node(&[("GetSum", 12)], &[], Node::NONE, Node::NONE),
+    node(&[], &[], Node::NONE, 10),
+    node(&[], &[], 14, Node::NONE),
+    node(&[], &[], Node::NONE, 11),
+    node(&[], &[], Node::NONE, 12),
+    node(&[], &[], 17, Node::NONE),
+    node(&[], &[], Node::NONE, 13),
 ];
 pub(crate) struct Routes<A>(std::sync::Arc<A>);
 impl<A> std::fmt::Debug for Routes<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Routes").finish_non_exhaustive()
+    }
+}
+impl<A> Routes<A> {
+    fn api(&self) -> &A {
+        &self.0
     }
 }
 pub(crate) type Server<A> = ::honig::Server<Routes<A>>;
@@ -472,7 +503,7 @@ impl<A: Api> From<A> for Routes<A> {
 }
 pub(crate) type OperationRequest = ::honig::OperationRequest<Operation, ()>;
 #[warn(dead_code)]
-impl<A: Api> __private::Operations for Routes<A> {
+impl<A: Api> Operations for Routes<A> {
     type Value = ();
     type Operation = Operation;
     fn error_renderer(
@@ -483,345 +514,375 @@ impl<A: Api> __private::Operations for Routes<A> {
     fn route(
         &self,
         method: &str,
-        target: &str,
-    ) -> Result<(Operation, __private::Spans), ::honig::Rejection> {
-        let (path, _) = __private::split_target(target);
-        let path = __private::normalize_path(path);
+        path: &str,
+    ) -> Result<(Operation, Spans), ::honig::Rejection> {
+        let path = normalize_path(path);
         let path: &str = &path;
         let found = __private::route(ROUTES, path);
         let Some((methods, captures)) = found
             .and_then(|(leaf, captures)| Some((*METHODS.get(leaf)?, captures))) else {
-            return Err(::honig::Rejection::NotFound);
+            return Err(refuse(METHODS, method, ::honig::Rejection::NotFound));
         };
-        __private::find_method(methods, method)
-            .map(|(_, op)| (*op, __private::Spans::of(path, &captures)))
-            .ok_or_else(|| ::honig::Rejection::MethodNotAllowed(
-                __private::allowed_methods(methods),
-            ))
+        find_method(methods, method)
+            .map(|(_, op)| (*op, Spans::of(path, &captures)))
+            .ok_or_else(|| {
+                let allowed = allowed_methods(methods);
+                refuse(METHODS, method, ::honig::Rejection::MethodNotAllowed(allowed))
+            })
     }
     fn verify<'r>(
         &'r self,
         _: &'static str,
         _: &'r str,
         _: &'r ::honig::Request,
-    ) -> __private::BoxFuture<'r, Result<__private::Verdict<()>, ::honig::ApiError>> {
+    ) -> BoxFuture<'r, Result<Verdict<()>, ::honig::ApiError>> {
         Box::pin(std::future::ready(Ok(None)))
     }
     fn call(
         self: ::std::sync::Arc<Self>,
-        mut req: ::honig::Request,
+        req: ::honig::Request,
         call: OpCall<A>,
-    ) -> __private::BoxFuture<'static, ::honig::Response> {
-        Box::pin(async move {
-            let uri = call.uri().clone();
-            let (path, raw_query) = __private::split_uri(&uri);
-            let path = __private::normalize_path(path);
-            let captures = call.captures(&path);
-            let routed = __private::Routed {
-                request: &mut req,
-                captures: &captures,
-                raw_query,
-            };
-            let error_renderer = call.error_renderer();
-            let served = dispatch(&*self.0, call.operation(), routed, call).await;
-            served.unwrap_or_else(|rejection| error_renderer(*rejection))
-        })
+    ) -> BoxFuture<'static, ::honig::Response> {
+        dispatch(self, req, call)
     }
 }
-async fn dispatch<A: Api>(
-    api: &A,
-    op: Operation,
-    routed: __private::Routed<'_>,
+fn dispatch<A: Api>(
+    routes: std::sync::Arc<Routes<A>>,
+    req: ::honig::Request,
     call: OpCall<A>,
-) -> Result<::honig::Response, Box<RejectedRequest>> {
-    match op {
-        Operation::BaselineGet => Box::pin(baseline_get(api, routed, call)).await,
-        Operation::BaselinePost => Box::pin(baseline_post(api, routed, call)).await,
-        Operation::PipelineGet => Box::pin(pipeline_get(api, routed, call)).await,
-        Operation::DelayGet => Box::pin(delay_get(api, routed, call)).await,
-        Operation::JsonGet => Box::pin(json_get(api, routed, call)).await,
-        Operation::EchoPost => Box::pin(echo_post(api, routed, call)).await,
-        Operation::StaticGet => Box::pin(static_get(api, routed, call)).await,
-        Operation::AsyncDbGet => Box::pin(async_db_get(api, routed, call)).await,
-        Operation::FortunesGet => Box::pin(fortunes_get(api, routed, call)).await,
-        Operation::Baseline2Get => Box::pin(baseline2_get(api, routed, call)).await,
-        Operation::WsUpgrade => Box::pin(ws_upgrade(api, routed, call)).await,
-        Operation::SpecGet => Box::pin(spec_get(api, routed, call)).await,
-        Operation::SpecPost => Box::pin(spec_post(api, routed, call)).await,
-        Operation::SpecOptions => Box::pin(spec_options(api, routed, call)).await,
-        Operation::SpecHead => Box::pin(spec_head(api, routed, call)).await,
-        Operation::SpecHeadersGet => Box::pin(spec_headers_get(api, routed, call)).await,
-        Operation::SpecHeadersPost => {
-            Box::pin(spec_headers_post(api, routed, call)).await
+) -> BoxFuture<'static, ::honig::Response> {
+    match call.operation() {
+        Operation::BaselineGet => {
+            Box::pin(call.serve(routes, Routes::api, req, baseline_get))
         }
-        Operation::GrpcGetSum => Box::pin(grpc_get_sum(api, routed, call)).await,
+        Operation::BaselinePost => {
+            Box::pin(call.serve(routes, Routes::api, req, baseline_post))
+        }
+        Operation::DelayGet => Box::pin(call.serve(routes, Routes::api, req, delay_get)),
+        Operation::JsonPost => Box::pin(call.serve(routes, Routes::api, req, json_post)),
+        Operation::JsonGet => Box::pin(call.serve(routes, Routes::api, req, json_get)),
+        Operation::EchoPost => Box::pin(call.serve(routes, Routes::api, req, echo_post)),
+        Operation::StaticGet => {
+            Box::pin(call.serve(routes, Routes::api, req, static_get))
+        }
+        Operation::AsyncDbGet => {
+            Box::pin(call.serve(routes, Routes::api, req, async_db_get))
+        }
+        Operation::FortunesGet => {
+            Box::pin(call.serve(routes, Routes::api, req, fortunes_get))
+        }
+        Operation::Baseline2Get => {
+            Box::pin(call.serve(routes, Routes::api, req, baseline2_get))
+        }
+        Operation::WsUpgrade => {
+            Box::pin(call.serve(routes, Routes::api, req, ws_upgrade))
+        }
+        Operation::SpecGet => Box::pin(call.serve(routes, Routes::api, req, spec_get)),
+        Operation::SpecPost => Box::pin(call.serve(routes, Routes::api, req, spec_post)),
+        Operation::SpecOptions => {
+            Box::pin(call.serve(routes, Routes::api, req, spec_options))
+        }
+        Operation::SpecHead => Box::pin(call.serve(routes, Routes::api, req, spec_head)),
+        Operation::SpecHeadersGet => {
+            Box::pin(call.serve(routes, Routes::api, req, spec_headers_get))
+        }
+        Operation::SpecHeadersPost => {
+            Box::pin(call.serve(routes, Routes::api, req, spec_headers_post))
+        }
+        Operation::ParsePost => {
+            Box::pin(call.serve(routes, Routes::api, req, parse_post))
+        }
+        Operation::GrpcGetSum => {
+            Box::pin(call.serve(routes, Routes::api, req, grpc_get_sum))
+        }
     }
 }
-type OpCall<A> = __private::Call<
-    Option<::honig::SatisfiedSecurity<<Routes<A> as __private::Operations>::Value>>,
+type OpCall<A> = Call<
+    Option<::honig::SatisfiedSecurity<<Routes<A> as Operations>::Value>>,
     Operation,
 >;
-static BASELINE_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static BASELINE_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::baseline_get)
 };
 async fn baseline_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::baseline_get).await?;
     done.encode()
 }
-static BASELINE_POST_OP: __private::OperationSpec = __private::OperationSpec {
+static BASELINE_POST_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::baseline_post)
 };
 async fn baseline_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::baseline_post).await?;
     done.encode()
 }
-static PIPELINE_GET_OP: __private::OperationSpec = __private::OperationSpec {
-    produces: &["text/plain"],
-    ..::honig::op!(ops::pipeline_get)
-};
-async fn pipeline_get<A: Api>(
-    api: &A,
-    routed: __private::Routed<'_>,
-    call: OpCall<A>,
-) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
-    let req = req.read_body().await?;
-    let req = req.decode()?;
-    let done = req.call(api, A::pipeline_get).await?;
-    done.encode()
-}
-static DELAY_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static DELAY_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::delay_get)
 };
 async fn delay_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delay_get).await?;
     done.encode()
 }
-static JSON_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static JSON_POST_OP: OperationSpec = OperationSpec {
+    produces: &["application/json"],
+    ..::honig::op!(ops::json_post)
+};
+async fn json_post<A: Api>(
+    api: &A,
+    routed: Routed<'_>,
+    call: OpCall<A>,
+) -> Result<::honig::Response, Box<RejectedRequest>> {
+    let req = Arrived::new(routed, call).anonymous();
+    let req = req.read_body().await?;
+    let req = req.decode()?;
+    let done = req.call(api, A::json_post).await?;
+    done.encode()
+}
+static JSON_GET_OP: OperationSpec = OperationSpec {
     produces: &["application/json"],
     ..::honig::op!(ops::json_get)
 };
 async fn json_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::json_get).await?;
     done.encode()
 }
-static ECHO_POST_OP: __private::OperationSpec = __private::OperationSpec {
-    takes_body: true,
+static ECHO_POST_OP: OperationSpec = OperationSpec {
+    takes_body: &[("*/*", true)],
     produces: &["application/octet-stream"],
     ..::honig::op!(ops::echo_post)
 };
 async fn echo_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::echo_post).await?;
     done.encode()
 }
-static STATIC_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static STATIC_GET_OP: OperationSpec = OperationSpec {
     produces: &["*/*"],
     ranges: true,
     ..::honig::op!(ops::static_get)
 };
 async fn static_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::static_get).await?;
     done.encode()
 }
-static ASYNC_DB_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static ASYNC_DB_GET_OP: OperationSpec = OperationSpec {
     produces: &["application/json"],
     ..::honig::op!(ops::async_db_get)
 };
 async fn async_db_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::async_db_get).await?;
     done.encode()
 }
-static FORTUNES_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static FORTUNES_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/html"],
     ..::honig::op!(ops::fortunes_get)
 };
 async fn fortunes_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::fortunes_get).await?;
     done.encode()
 }
-static BASELINE2_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static BASELINE2_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::baseline2_get)
 };
 async fn baseline2_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::baseline2_get).await?;
     done.encode()
 }
-static WS_UPGRADE_OP: __private::OperationSpec = ::honig::op!(ops::ws_upgrade);
+static WS_UPGRADE_OP: OperationSpec = ::honig::op!(ops::ws_upgrade);
 async fn ws_upgrade<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::ws_upgrade).await?;
     done.encode()
 }
-static SPEC_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static SPEC_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::spec_get)
 };
 async fn spec_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_get).await?;
     done.encode()
 }
-static SPEC_POST_OP: __private::OperationSpec = __private::OperationSpec {
-    takes_body: true,
+static SPEC_POST_OP: OperationSpec = OperationSpec {
+    takes_body: &[("*/*", true)],
     produces: &["application/octet-stream"],
     ..::honig::op!(ops::spec_post)
 };
 async fn spec_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_post).await?;
     done.encode()
 }
-static SPEC_OPTIONS_OP: __private::OperationSpec = ::honig::op!(ops::spec_options);
+static SPEC_OPTIONS_OP: OperationSpec = ::honig::op!(ops::spec_options);
 async fn spec_options<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_options).await?;
     done.encode()
 }
-static SPEC_HEAD_OP: __private::OperationSpec = ::honig::op!(ops::spec_head);
+static SPEC_HEAD_OP: OperationSpec = ::honig::op!(ops::spec_head);
 async fn spec_head<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_head).await?;
     done.encode()
 }
-static SPEC_HEADERS_GET_OP: __private::OperationSpec = __private::OperationSpec {
+static SPEC_HEADERS_GET_OP: OperationSpec = OperationSpec {
     produces: &["text/plain"],
     ..::honig::op!(ops::spec_headers_get)
 };
 async fn spec_headers_get<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_headers_get).await?;
     done.encode()
 }
-static SPEC_HEADERS_POST_OP: __private::OperationSpec = __private::OperationSpec {
-    takes_body: true,
+static SPEC_HEADERS_POST_OP: OperationSpec = OperationSpec {
+    takes_body: &[("*/*", true)],
     produces: &["text/plain"],
     ..::honig::op!(ops::spec_headers_post)
 };
 async fn spec_headers_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::spec_headers_post).await?;
     done.encode()
 }
-static GRPC_GET_SUM_OP: __private::OperationSpec = __private::OperationSpec {
-    takes_body: true,
+static PARSE_POST_OP: OperationSpec = OperationSpec {
+    takes_body: &[
+        ("application/json", false),
+        ("application/x-www-form-urlencoded", false),
+        ("multipart/form-data", false),
+        ("application/octet-stream", true),
+        ("*/*", false),
+    ],
+    ..::honig::op!(ops::parse_post)
+};
+async fn parse_post<A: Api>(
+    api: &A,
+    routed: Routed<'_>,
+    call: OpCall<A>,
+) -> Result<::honig::Response, Box<RejectedRequest>> {
+    let req = Arrived::new(routed, call).anonymous();
+    let req = req.read_body().await?;
+    let req = req.decode()?;
+    let done = req.call(api, A::parse_post).await?;
+    done.encode()
+}
+static GRPC_GET_SUM_OP: OperationSpec = OperationSpec {
+    takes_body: &[("*/*", true)],
     produces: &["application/grpc"],
     ..::honig::op!(ops::grpc_get_sum)
 };
 async fn grpc_get_sum<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).anonymous();
+    let req = Arrived::new(routed, call).anonymous();
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::grpc_get_sum).await?;

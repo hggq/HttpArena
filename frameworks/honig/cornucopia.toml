@@ -1,4 +1,4 @@
-queries = "queries"
+queries = "spec"
 destination = "db"
 sync = false
 async = true

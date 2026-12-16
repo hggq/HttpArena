@@ -1,0 +1,39 @@
+{
+  "display_name": "boring",
+  "language": "C#",
+  "type": "emerging",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": true,
+    "request": true,
+    "response": true
+  },
+  "engine": "boring",
+  "description": "GenHTTP, the modular C# web server, running on Boring: an epoll engine for Linux whose reactor threads only wait and accept, while every request runs on the .NET thread pool, so a handler that blocks holds only its own thread. Boring plugs in as GenHTTP's server engine in place of the default socket engine; GenHTTP provides routing, serialization and its modules, and Boring owns the connections and TLS, on BoringSSL.",
+  "repo": "https://github.com/genhttp/genhttp",
+  "website": "https://genhttp.org/",
+  "enabled": true,
+  "spec": ["h1", "ws"],
+  "resilience": true,
+  "tests": [
+    "baseline",
+    "async",
+    "latency-1m",
+    "connections-1m",
+    "latency-10k",
+    "limited-conn",
+    "uneven-con",
+    "json-comp",
+    "json-tls",
+    "static-tls",
+    "8gbit",
+    "async-db",
+    "echo-ws",
+    "echo-ws-pipeline",
+    "echo-ws-limited"
+  ],
+  "maintainers": [
+    "MDA2AV"
+  ]
+}

@@ -18,7 +18,6 @@ APP_ARGS=(
   --import org.tinystruct.system.NettyHttpServer
   --import httparena.Benchmark
   --server-port 8080
-  --server-virtual-threads true
   --logging.enabled false
 )
 

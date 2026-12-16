@@ -1,3 +1,6 @@
+[general]
+dirs = ["spec"]
+
 [[escaper]]
 path = "crate::store::NamedHtml"
 extensions = ["html"]

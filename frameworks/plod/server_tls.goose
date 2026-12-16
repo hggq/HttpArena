@@ -3,13 +3,14 @@
 // ALPN chooses, with HTTP/3 on UDP 8443 beside it.
 import std;
 import os;
-import http from "github.com/kaitk/goose-http@v0.5.12";
-import compress from "github.com/kaitk/goose-compress@v0.1.4";
-import tls from "github.com/kaitk/goose-tls@v0.0.6";
-import hash from "github.com/kaitk/goose-hash@v0.0.4";
-import pg from "github.com/kaitk/goose-postgres@v0.0.8";
-import plod from "github.com/kaitk/plod@v0.5.9";
+import http from "github.com/kaitk/goose-http@v0.6.7";
+import compress from "github.com/kaitk/goose-compress@v0.1.6";
+import tls from "github.com/kaitk/goose-tls@v0.0.9";
+import hash from "github.com/kaitk/goose-hash@v0.0.6";
+import pg from "github.com/kaitk/goose-postgres@v0.0.19";
+import plod from "github.com/kaitk/plod@v0.5.22";
 import plod.h3;
+import template from "github.com/kaitk/goose-template@v0.0.2";
 import app;
 
 thread_fn worker(cfg: http::Config, ctx: tls::Context) {

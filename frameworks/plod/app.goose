@@ -5,17 +5,28 @@
 //
 //   GET, POST  /baseline11?a=&b=   a + b, plus the body's integer for a POST
 //   GET        /baseline2?a=&b=    the same, as the h2 profiles name it
-//   GET        /pipeline           "ok"
+//   POST       /json?k=            the JSON document posted, parsed, every
+//                                  array reversed and rotated right by k,
+//                                  and written again
 //   GET        /json/:count?m=     the dataset's first count items, compressed
 //                                  as the request's Accept-Encoding takes
 //   GET        /delay/:ms          ms, after ms milliseconds
 //   POST       /echo               the body, as it came
+//   POST       /parse              the body parsed as its Content-Type says:
+//                                  how many values, fields, or parts it has
 //   GET        /static/*name       the file of /data/static, or its .br or .gz
 //                                  copy as the request's Accept-Encoding takes
 //   GET        /ws                 a WebSocket that echoes each message
 //   GET        /async-db?min=&max=&limit=
 //                                  the items priced min to max, at most limit,
 //                                  from Postgres at DATABASE_URL
+//   GET        /fortunes           Postgres's fortunes and one added, sorted,
+//                                  in an HTML page from fortunes.hbs
+//   GET, POST, OPTIONS  /spec      the compliance suites' route: "spec ok",
+//                                  the body echoed, and Allow
+//   GET, POST  /spec/headers       the request's header fields, one a line
+//   POST       /benchmark.BenchmarkService/GetSum
+//                                  gRPC: a SumRequest's a + b, as a SumReply
 //
 // production-stack's, behind its edge, which verifies the JWT and passes
 // X-User-Id on /api:
@@ -34,10 +45,13 @@ import json;
 import http;
 import plod;
 import plod.compression;
+import plod.grpc;
+import plod.protobuf;
 import plod.websocket;
 import pg;
 import pg.pool;
 import pg.socket;
+import template;
 
 enum Use {
     None,
@@ -45,6 +59,7 @@ enum Use {
     File,
     Echo,
     Items { lo: i64, hi: i64, limit: i64 },
+    Fortunes,
     Cache,
 }
 
@@ -63,7 +78,7 @@ fn handle(cx) {
         plod::get(cx, "/baseline11") { sum(cx, ""); };
         plod::post(cx, "/baseline11") { sum(cx, plod::body(cx)); };
         plod::get(cx, "/baseline2") { sum(cx, ""); };
-        plod::get(cx, "/pipeline") { plod::text(cx, 200, "ok"); };
+        plod::post(cx, "/json") { round_trip(cx); };
         plod::scope(cx, "/json") {
             plod::compressed(cx) { cx =>
                 plod::get(cx, "/:count") { items(cx, plod::param_int(cx, "count")); };
@@ -75,9 +90,23 @@ fn handle(cx) {
             plod::pause(cx, ms, Use.Delay { ms: ms });
         };
         plod::post(cx, "/echo") { plod::bytes(cx, 200, "application/octet-stream", plod::body(cx)); };
+        plod::post(cx, "/parse") { parse(cx); };
         plod::get(cx, "/static/*name") { plod::cached_files(cx, STATIC, "name", STATIC_CACHE, cx.state.file, Use.File); };
         plod::get(cx, "/ws") { plod::ws_upgrade(cx, cx.state.ws, Use.Echo); };
         plod::get(cx, "/async-db") { async_db(cx); };
+        plod::get(cx, "/fortunes") { fortunes(cx); };
+        plod::get(cx, "/spec") { plod::text(cx, 200, "spec ok"); };
+        plod::post(cx, "/spec") { plod::bytes(cx, 200, "application/octet-stream", plod::body(cx)); };
+        // HttpArena's contract asks for 200 where Plod's own OPTIONS answer is 204.
+        if plod::on(cx, "OPTIONS", "/spec") {
+            plod::empty(cx, 200) { plod::field(cx, "Allow", "GET, HEAD, POST, OPTIONS"); };
+        }
+        plod::get(cx, "/spec/headers") { request_fields(cx); };
+        plod::post(cx, "/spec/headers") {
+            plod::body(cx);
+            request_fields(cx);
+        };
+        plod::post(cx, "/benchmark.BenchmarkService/GetSum") { get_sum(cx, plod::body(cx)); };
         plod::scope(cx, "/public") {
             plod::get(cx, "/baseline") { sum(cx, ""); };
             plod::scope(cx, "/json") {
@@ -106,6 +135,7 @@ fn handle(cx) {
                 ask_cache(cx, id, turn, CacheJob.User { id: id });
             };
         };
+        plod::grpc_unimplemented(cx);
     };
 }
 
@@ -117,6 +147,233 @@ fn sum(cx, body: const u8[:]) {
     var text: u8[..24] = [];
     format(text, a + b + n);
     plod::text(cx, 200, text);
+}
+
+// The request's header fields, one "Name: Value" line each, as received.
+fn request_fields(cx) {
+    var text: u8[>..] = [];
+    http::each_field(cx.req) { name, value =>
+        text.append(name);
+        text.append(": ");
+        text.append(value);
+        text.append("\n");
+    };
+    plod::text(cx, 200, text);
+}
+
+// /parse's limits beyond plod::body's 1 MiB: a JSON body's nesting and the
+// bytes of a number in it, and a form's pairs or parts.
+let PARSE_DEPTH = 64;
+let PARSE_NUMBER = 1000;
+let PARSE_FIELDS = 1000;
+
+// HttpArena's /parse, for its resilience suite: the body read as JSON, a
+// form, or multipart, by its Content-Type, or else only received. Neither
+// Plod nor goose-http decodes a request's Content-Encoding, so a coded body
+// gets 415 before it's read.
+fn parse(cx) {
+    let coding, coded = plod::header(cx, "Content-Encoding");
+    guard !coded || http::same_name(coding, "identity") else { plod::fail(cx, 415, "unsupported_content_encoding"); }
+    let body = plod::body(cx);
+    var n: i64 = body.len;
+    if http::has_type(cx.req, "application/json") {
+        var r = json::reader(body);
+        n = json_values(r, 0);
+        guard json::finish(r) else { plod::fail_body(cx, r); }
+    } else if http::has_type(cx.req, "application/x-www-form-urlencoded") {
+        n = 0;
+        var ok = true;
+        var decoded: u8[>..] = [];
+        http::each_form(body) { k, v =>
+            n++;
+            if n <= PARSE_FIELDS {
+                decoded.clear();
+                ok = http::decode(k, decoded, true) && http::decode(v, decoded, true) && ok;
+            }
+        };
+        guard n <= PARSE_FIELDS else { plod::fail(cx, 413, "too_many_fields"); }
+        guard ok else { plod::fail_param(cx, "body: encoding"); }
+    } else if http::has_type(cx.req, "multipart/form-data") {
+        var m = http::Multipart { .. };
+        guard http::start_multipart(cx.req, m) else { plod::fail(cx, 415, "unsupported_media_type"); }
+        n = 0;
+        let ok = http::each_part(m, body) { part =>
+            match part {
+                Head => {
+                    n++;
+                    if n > PARSE_FIELDS { http::fail_multipart(m); }
+                },
+                _ => {},
+            }
+        };
+        guard n <= PARSE_FIELDS else { plod::fail(cx, 413, "too_many_parts"); }
+        guard ok && http::multipart_done(m) else { plod::fail_param(cx, "body: multipart"); }
+    }
+    var text: u8[..24] = [];
+    format(text, n);
+    plod::text(cx, 200, text);
+}
+
+// The values in the JSON value at r's cursor, itself included. r fails at a
+// value nested deeper than PARSE_DEPTH, or a number longer than PARSE_NUMBER,
+// which a correctly rounded read could take time quadratic in.
+recursive fn json_values(r: json::Reader&, depth: i64) -> i64 {
+    guard depth < PARSE_DEPTH else {
+        json::fail(r, "nested too deeply");
+        return 0;
+    }
+    var n: i64 = 1;
+    let c = json::peek(r);
+    if c == '{' {
+        json::each_member(r) { key => n += json_values(r, depth + 1); };
+    } else if c == '[' {
+        json::each_element(r) { n += json_values(r, depth + 1); };
+    } else if c == '-' || c >= '0' && c <= '9' {
+        var end = r.pos;
+        while end < r.text.len && end - r.pos <= PARSE_NUMBER && position("0123456789+-.eE", r.text[end]) >= 0 { end++; }
+        guard end - r.pos <= PARSE_NUMBER else {
+            json::fail(r, "number too long");
+            return 0;
+        }
+        json::read_number(r);
+    } else {
+        json::skip(r);
+    }
+    return n;
+}
+
+// POST /json's nesting limit: format recurses once a level, and a body nested
+// about 50,000 deep overflows the worker's stack, which ends the process.
+let ROUND_TRIP_DEPTH = 512;
+
+// Whether text nests arrays and objects deeper than limit, outside strings.
+fn nested_deeper(text: const u8[:], limit: i64) -> bool {
+    var depth: i64 = 0;
+    var in_string = false;
+    var escaped = false;
+    for c in text {
+        if in_string {
+            if escaped { escaped = false; }
+            else if c == '\\' { escaped = true; }
+            else if c == '"' { in_string = false; }
+        } else if c == '"' {
+            in_string = true;
+        } else if c == '[' || c == '{' {
+            depth++;
+            if depth > limit { return true; }
+        } else if c == ']' || c == '}' {
+            depth--;
+        }
+    }
+    return false;
+}
+
+// POST /json?k=: any JSON document, parsed into the json module's document
+// tree, every array in it reversed and rotated right by k, and written from
+// the tree; 400 for a k that isn't 0 or more, a body that isn't JSON, or one
+// that nests deeper than ROUND_TRIP_DEPTH.
+fn round_trip(cx) {
+    let k, has_k = plod::query_int(cx, "k");
+    guard has_k && k >= 0 else { plod::fail_param(cx, "k: a whole number from 0"); }
+    let body = plod::body(cx);
+    guard !nested_deeper(body, ROUND_TRIP_DEPTH) else { plod::fail(cx, 400, "nested_too_deeply"); }
+    var doc: json::Node[>..] = [];
+    var decoded: u8[>..] = [];
+    let root, why = json::parse(body, doc, decoded);
+    guard root else { plod::fail(cx, 400, "invalid_json"); }
+    for &n in doc {
+        match n.val {
+            Arr a => { if a.count > 1 { reorder(n, k % a.count); } },
+            _ => {},
+        }
+    }
+    plod::json(cx, 200, root);
+}
+
+// Relinks array n's elements reversed and rotated right by r: with
+// elements e0..e(m-1), that is e(r-1)..e0 followed by e(m-1)..er, each part
+// built by putting every element at its front.
+fn reorder(n: json::Node&, r: i64) {
+    var head: json::Node? = null;
+    var tail: json::Node? = null;
+    var rest: json::Node? = null;
+    var c = n.first;
+    var i = 0;
+    while c {
+        var next = c.next;
+        if i < r {
+            c.next .= head;
+            head .= c;
+            if i == 0 { tail .= c; }
+        } else {
+            c.next .= rest;
+            rest .= c;
+        }
+        c .= next;
+        i++;
+    }
+    if tail {
+        tail.next .= rest;
+        n.first .= head;
+    } else {
+        n.first .= rest;
+    }
+}
+
+recursive fn format(out: u8[>..]&, n: const json::Node&) {
+    match n.val {
+        Null => out.append("null"),
+        Bool b => json::format_bool(out, b.v),
+        Int i => json::format_int(out, i.v),
+        Num x => json::format_number(out, x.v),
+        Str s => json::format_string(out, s.s),
+        Arr => {
+            out.push('[');
+            var first = true;
+            json::each(n) { c =>
+                if !first { out.push(','); }
+                first = false;
+                format(out, c);
+            };
+            out.push(']');
+        },
+        Obj => {
+            out.push('{');
+            var first = true;
+            json::each(n) { c =>
+                if !first { out.push(','); }
+                first = false;
+                json::format_key(out, c.key);
+                format(out, c);
+            };
+            out.push('}');
+        },
+    }
+}
+
+// gRPC's GetSum (HttpArena's requests/benchmark.proto):
+//   message SumRequest { int32 a = 1; int32 b = 2; }
+//   message SumReply { int32 result = 1; }
+// The call's message comes and goes framed by plod.grpc; a SumRequest that
+// doesn't parse gets grpc-status 3, INVALID_ARGUMENT, as gRPC's Trailers-Only
+// answer.
+fn get_sum(cx, body: const u8[:]) {
+    var r = plod::pb_reader(plod::grpc_message(cx, body));
+    var a: i32 = 0;
+    var b: i32 = 0;
+    plod::pb_fields(r) { n =>
+        match n {
+            1 => { a = plod::pb_int32(r); },
+            2 => { b = plod::pb_int32(r); },
+            _ => {},
+        }
+    };
+    guard r.error.len == 0 else {
+        plod::grpc_status(cx, plod::GRPC_INVALID_ARGUMENT, plod::pb_error_text(r));
+        return;
+    }
+    let sum = (a as i64 + b as i64) as! i32;
+    plod::grpc_reply(cx) { out => if sum != 0 { plod::pb_put_int32(out, 1, sum); } };
 }
 
 fn resume(u: Use.None, cx) { plod::fail(cx, 500, "not_waiting"); }
@@ -187,6 +444,49 @@ fn item_of(r, it: Item&) -> bool {
     fits = read_tags(tags, scratch, it.tags) && json::finish(tags) && fits;
     it.rating = Rating { score: pg::int(r, 7), count: pg::int(r, 8) };
     return fits;
+}
+
+let FORTUNES = "SELECT id, message FROM fortune";
+
+// A row as the query gives it: its message is text[at..end] of the request's
+// buffer, which grows while the rows arrive.
+struct FortuneRow { id: i64, at: i64, end: i64 }
+
+// fortunes.hbs's context.
+struct Fortune { id: i64, message: const u8[:] }
+struct FortunesPage { fortunes: const Fortune[:] }
+
+// Parsed once, before the workers start, and copied into each; load_database
+// stops the server if it doesn't parse.
+var fortunes_page = template::parse(embed_file("fortunes.hbs"));
+
+fn fortunes(cx) {
+    guard db_ok else { plod::fail(cx, 503, "no_database"); }
+    plod::own_waits(cx, Use.Fortunes);
+    resume(cx.state.use, cx);
+}
+
+// The table's rows and the one the profile adds, sorted by their bytes, in
+// fortunes.hbs, which escapes each message.
+fn resume(u: Use.Fortunes, cx) {
+    var rows: FortuneRow[>..] = [];
+    var text: u8[>..] = [];
+    let n = pg::query(cx.app.db, cx.state.ticket, cx.out, cx.kind, cx.reply, 5000, FORTUNES) { r =>
+        let at = text.len;
+        text.append(pg::text(r, 1));
+        rows.push(FortuneRow { id: pg::int(r, 0), at: at, end: text.len });
+    };
+    if n == pg::WAITS { return; }
+    guard n != pg::FAILS else { plod::fail(cx, 503, "database_unavailable"); }
+    var list: Fortune[>..] = [];
+    for row in rows { list.push(Fortune { id: row.id, message: text[row.at..row.end] }); }
+    list.push(Fortune { id: 0, message: "Additional fortune added at request time." });
+    // Sorted by message; stable_sort keeps rows with equal messages in the
+    // order they arrived (id order), so the page is the same on every request.
+    stable_sort(list) { a, b => compare(a.message, b.message) < 0 };
+    var out: u8[>..] = [];
+    template::render(fortunes_page, FortunesPage { fortunes: list }, out);
+    plod::bytes(cx, 200, "text/html; charset=utf-8", out);
 }
 
 // production-stack's cache: lanes of one thread each, which own the ids sent
@@ -558,6 +858,7 @@ var cache_lanes = 0;
 // Splits DATABASE_MAX_CONN, less one left for another client, between the
 // workers' pools and, where API_CACHE is set, the cache's lanes.
 fn load_database(cfg: http::Config) {
+    if fortunes_page.error.len > 0 { abort(str("fortunes.hbs: ", fortunes_page.error)); }
     var url: u8[>..] = [];
     guard env("DATABASE_URL", url) else { return; }
     let settings, why = pg::url_settings(url);
@@ -578,8 +879,11 @@ fn load_database(cfg: http::Config) {
 }
 
 // 8080, h2c on 8082, and a wait per connection for /delay and /async-db.
+// max_conns is 65,536 for the connections-1m profiles: SO_REUSEPORT spreads
+// connections unevenly across workers, and the default 16,384 leaves some
+// unplaced at 1M.
 fn config() -> http::Config {
-    var cfg = http::Config { port: 8080, mail_slots: 256, .. };
+    var cfg = http::Config { port: 8080, mail_slots: 256, max_conns: 65536, .. };
     cfg.max_waiting = cfg.max_conns;
     cfg.listeners.push(http::Listener { port: 8082, h2c: true });
     return cfg;

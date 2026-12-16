@@ -2,8 +2,9 @@ use std::{io, path::Path};
 
 use ntex::http::{self, HttpService};
 use ntex::server::LoadBalancing;
+use ntex::tls::server::{TlsServerAcceptor, TlsServerConfig};
+use ntex::tls::{ALPN_H2, Rustls, x509::Identity};
 use ntex::web::{self, App, HttpResponse};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde::{Deserialize, Serialize};
 
 mod spec;
@@ -120,19 +121,13 @@ async fn json_items(
     ))
 }
 
-fn load_tls_config(cert: &Path, key: &Path) -> io::Result<rustls::ServerConfig> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let certs = CertificateDer::pem_file_iter(cert)
-        .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
+fn tls_acceptor(cert: &Path, key: &Path) -> io::Result<TlsServerAcceptor<Rustls>> {
+    let identity = Identity::from_pem(&std::fs::read(cert)?, &std::fs::read(key)?)
         .map_err(io::Error::other)?;
-    let key = PrivateKeyDer::from_pem_file(key).map_err(io::Error::other)?;
-    let mut tls = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(io::Error::other)?;
-    // The listener is HTTP/2-only, so `h2` is the only protocol offered.
-    tls.alpn_protocols = vec![b"h2".to_vec()];
-    Ok(tls)
+    let cfg = TlsServerConfig::new(identity)
+        // The listener is HTTP/2-only, so `h2` is the only protocol offered.
+        .alpn([ALPN_H2]);
+    TlsServerAcceptor::new(&cfg, Rustls)
 }
 
 #[ntex::main]
@@ -158,7 +153,6 @@ async fn main() -> io::Result<()> {
 
     // HTTP/2-only service: every connection must open with the h2 preface
     // (prior knowledge), there is no HTTP/1.1 fallback on this port.
-    // Each worker accepts connections on its own `SO_REUSEPORT` listener.
     let mut srv = ntex::server::build()
         .backlog(8192)
         .load_balancing(LoadBalancing::Reuseport)
@@ -175,12 +169,12 @@ async fn main() -> io::Result<()> {
     let key = std::env::var("TLS_KEY").unwrap_or_else(|_| "/certs/server.key".into());
     let (cert, key) = (Path::new(&cert), Path::new(&key));
     if cert.exists() && key.exists() {
-        let tls = load_tls_config(cert, key)?;
+        let tls = tls_acceptor(cert, key)?;
         srv = srv.bind(
             "h2-tls",
             "0.0.0.0:8443",
             ntex::SharedCfg::default(),
-            async move |_| http::rustls(tls.clone(), &[], HttpService::h2(app())),
+            async move |_| http::over_tls(tls.clone(), HttpService::h2(app())),
         )?;
     }
 

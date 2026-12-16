@@ -6,7 +6,8 @@ RUN apt-get -qq update && \
         cmake curl bzip2 python3 && \
     rm -rf /var/lib/apt/lists/*
 
-# Pinned, reproducible V at master commit b99970bd (0.5.2, built from source). The
+# Pinned, reproducible V at master commit f6b70881 (built from source), the commit
+# vanilla's own CI builds and tests (its .v-version). The
 # removed `json` module is replaced by x.json2 in main.v (encode with
 # escape_unicode, so the /json bodies stay byte-identical).
 #
@@ -14,9 +15,9 @@ RUN apt-get -qq update && \
 # their CURRENT heads, so a fixed V source gets built by whatever compiler vc
 # holds that day: that is what broke every V entry in #1288 ("C function C.open
 # was already declared with a different signature"), and vc head has since
-# failed in other ways. vc 2cbaf6bc is vc's newest snapshot (generated from V
-# 0c41fadb, 40 commits earlier; vc has none for b99970bd yet), so it is what
-# `make` bootstraps this V with today; tccbin d6e7ac1b is the head of tccbin's
+# failed in other ways. vc 5cd5fb69 is the last vc snapshot before f6b70881
+# (generated from V 6ebd90a3; vc has none for f6b70881 itself), the same one
+# vanilla's CI bootstraps this V with; tccbin d6e7ac1b is the head of tccbin's
 # thirdparty-linux-amd64 branch, and `local=1` makes `make` build with both
 # instead of pulling.
 #
@@ -24,10 +25,10 @@ RUN apt-get -qq update && \
 # a full clone of v, vc and tccbin is hundreds of MB and a slow or flaky link
 # stalls it past the validator's timeout; this is ~30 MB.
 RUN git init -q /opt/v && cd /opt/v && \
-    git fetch -q --depth 1 https://github.com/vlang/v b99970bd438a7bdcdfbe38f74d9364db801d5439 && \
+    git fetch -q --depth 1 https://github.com/vlang/v f6b70881cf2aca10ac79d793ad113cc70cf9306f && \
     git checkout -q FETCH_HEAD && \
     git init -q vc && \
-    git -C vc fetch -q --depth 1 https://github.com/vlang/vc 2cbaf6bc2367937cd5f0b4ef923d1ef9aad613b3 && \
+    git -C vc fetch -q --depth 1 https://github.com/vlang/vc 5cd5fb69ef51616658f33fe6e39bec14d215c1e1 && \
     git -C vc checkout -q FETCH_HEAD && \
     git init -q thirdparty/tcc && \
     git -C thirdparty/tcc fetch -q --depth 1 https://github.com/vlang/tccbin d6e7ac1b1bcc98aed734a6ecbfa8509f24606c74 && \
@@ -40,7 +41,7 @@ RUN git init -q /opt/v && cd /opt/v && \
 # main moved, but that hit api.github.com every build and a transient 504/rate-limit
 # failed the whole build (MDA2AV/HttpArena#895). Bump this commit to pick up lib fixes.
 #
-# Pinned to vanilla main @b7543c4, the same commit as vanilla-epoll: one handler
+# Pinned to vanilla main @118f49c, the same commit as vanilla-epoll: one handler
 # contract (core.Handler returning core.Step, watches through core.EventLoop) on
 # both backends, so main.v is the vanilla-epoll code with the io_uring backend
 # selected; DB queries PARK on the PG socket (oneshot IORING_OP_POLL_ADD) instead of
@@ -50,7 +51,7 @@ RUN git init -q /opt/v && cd /opt/v && \
 # commit.
 RUN git init -q /root/.vmodules/vanilla && \
     git -C /root/.vmodules/vanilla fetch -q --depth 1 https://github.com/enghitalo/vanilla \
-        b7543c406e32b1da708f98728c57d630d919edb3 && \
+        118f49c5e12339402ebdd46754e29347f7e2cb88 && \
     git -C /root/.vmodules/vanilla checkout -q FETCH_HEAD
 
 # Mbed TLS 4 for the json-tls profile (the epoll TLS listener on :8081). The vanilla

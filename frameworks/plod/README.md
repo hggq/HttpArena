@@ -9,17 +9,18 @@ WebSocket, and HTTP/3 over an io_uring loop per worker.
 
 The entry is `app.goose`, an application written as one on Plod is, and two root files
 that declare the packages and serve it. The Dockerfile builds both with Goose's
-`v2026.3` release, downloaded and checked against its SHA-256, or built from that tag
+`v2026.6` release, downloaded and checked against its SHA-256, or built from that tag
 on arm64, which the release has no archive for.
 
 | Package | Tag | What for |
 |---|---|---|
-| [Plod](https://github.com/kaitk/plod) | `v0.5.9` | The framework, with `plod::try_reply`, `plod::bytes`, `plod::field`, `plod::cached_files`, and `plod.h3` |
-| [goose-http](https://github.com/kaitk/goose-http) | `v0.5.12` | HTTP/1.1, h2, HTTP/3, WebSocket, the loop, mail between threads, and the file cache |
-| [goose-compress](https://github.com/kaitk/goose-compress) | `v0.1.4` | gzip, deflate, and zstd |
-| [goose-tls](https://github.com/kaitk/goose-tls) | `v0.0.6` | A TLS 1.3 server in Goose, with QUIC's handshake and packet protection, over OpenSSL's libcrypto for the ciphers and keys |
-| [goose-hash](https://github.com/kaitk/goose-hash) | `v0.0.4` | SHA-1 for the WebSocket handshake, SHA-256 for SCRAM |
-| [goose-postgres](https://github.com/kaitk/goose-postgres) | `v0.0.8` | Goose's Postgres driver: the protocol, an async pool per worker, and a blocking connection |
+| [Plod](https://github.com/kaitk/plod) | `v0.5.21` | The framework, with `plod::try_reply`, `plod::bytes`, `plod::field`, `plod::cached_files`, `plod.h3`, `plod.protobuf`, and `plod.grpc` |
+| [goose-http](https://github.com/kaitk/goose-http) | `v0.6.6` | HTTP/1.1, h2, HTTP/3, WebSocket, the loop, mail between threads, and the file cache |
+| [goose-compress](https://github.com/kaitk/goose-compress) | `v0.1.6` | gzip, deflate, and zstd |
+| [goose-tls](https://github.com/kaitk/goose-tls) | `v0.0.9` | A TLS 1.3 server in Goose, with QUIC's handshake and packet protection, over OpenSSL's libcrypto for the ciphers and keys |
+| [goose-hash](https://github.com/kaitk/goose-hash) | `v0.0.6` | SHA-1 for the WebSocket handshake, SHA-256 for SCRAM |
+| [goose-postgres](https://github.com/kaitk/goose-postgres) | `v0.0.18` | Goose's Postgres driver: the protocol, an async pool per worker, and a blocking connection |
+| [goose-template](https://github.com/kaitk/goose-template) | `v0.0.2` | Handlebars templates in Goose, rendered from the program's structs, which escape HTML by default, for `/fortunes` |
 
 ## Listeners
 
@@ -47,18 +48,51 @@ holds.
 
 | Profiles | How they're served |
 |---|---|
-| baseline, pipelined, limited-conn, latency-1m, latency-10k, latency-500k-8cpu | `/baseline11` from `plod::query_int` and `plod::body`; `/pipeline` with `plod::text` |
+| baseline, limited-conn, latency-1m, latency-10k | `/baseline11` from `plod::query_int` and `plod::body` |
 | async | `/delay/:ms` with `plod::pause`, which answers from the worker's timer |
+| json | `POST /json?k=`: the body parsed with `json::parse` into Goose's standard library's document tree, each array's elements relinked in the tree, reversed and rotated right by `k`, and the tree written by `plod::json`, through a `format` overload that calls Goose's `json` writer for each value. A body that isn't JSON gets 400 `invalid_json`, and a missing or negative `k` 400 `invalid_parameter` |
 | json-comp, json-tls, json-h2c | `/json/:count` serialized per request with `plod::format_fields`, inside `plod::compressed` |
 | 8gbit | `POST /echo` over TLS, the body sent back with `plod::bytes` |
-| static-tls, static-h2 | `/static/*name` through `plod::cached_files`, Plod's static handler with goose-http's file cache: a `.br` or `.gz` sibling where `Accept-Encoding` takes it, and each file of up to 64 KB kept in the worker's memory, 1 MiB at most, and checked against the disk with a `stat` on every request, so a replaced file's next answer carries its new bytes. Larger files are read from disk |
+| static-tls, static-h2 | `/static/*name` through `plod::cached_files`, Plod's static handler with goose-http's file cache: a `.br` or `.gz` sibling where `Accept-Encoding` takes it, and each file of up to 128 KB kept in the worker's memory, 1 MiB at most, and checked against the disk with a `stat` on every request, so a replaced file's next answer carries its new bytes. Larger files are read from disk |
 | baseline-h2, baseline-h2c | `/baseline2`, over goose-http's h2 |
 | baseline-h3, static-h3 | `/baseline2` and `/static/*name`, the same routes, over goose-http's HTTP/3 on UDP 8443 (`plod.h3`): its QUIC is written in Goose, its handshake is goose-tls's server and its packet protection libcrypto's, and QPACK uses the static table only. The defaults are goose-http's |
 | async-db | `/async-db` on goose-postgres's async pool, the rows decoded into a struct and serialized with `plod::format_fields` |
+| fortunes | `/fortunes` on the same pool: the table's rows and the one the profile adds, sorted by their bytes, rendered per request by goose-template from the Handlebars template `fortunes.hbs`, whose `{{message}}` escapes. Each worker keeps a copy of the template, parsed once as the server starts |
 | echo-ws, echo-ws-pipeline, echo-ws-limited | `/ws` with `plod::ws_upgrade` and `plod::ws_read` |
 | gateway-64 | Stock nginx (`proxy/`) terminating TLS and h2, serving `/static/` from disk, and proxying the rest over HTTP/1.1 |
 | gateway-h3 | Stock nginx (`proxy-h3/`), as gateway-64, with the image's HTTP/3 on 8443 over UDP beside h2 |
 | production-stack | Stock nginx (`proxy-production/`) with HttpArena's authsvc on `/api/`; the server's cache-aside below |
+
+The entry also serves `/spec` and `/spec/headers`, HttpArena's
+[compliance route](https://http-arena.com/docs/test-profiles/compliance/implementation/)
+for the `h1` and `h2` suites, on 8080, 8082, and 8443. `meta.json` subscribes to all
+four compliance suites, `h1`, `h2`, `h3`, and `ws`; the last two need no route.
+`plod::get` answers GET and HEAD with `spec ok`, and `plod::post` echoes the
+body that `plod::body` reads, fixed-length or chunked. An `OPTIONS` route,
+`plod::on`, answers 200 with `Allow: GET, HEAD, POST, OPTIONS`, as the contract asks,
+where Plod's own answer is 204. `/spec/headers` lists the request's fields from
+goose-http's `http::each_field`.
+
+`POST /parse` is the route of the resilience suite's
+[parser attacks](https://http-arena.com/docs/test-profiles/resilience/attacks/), which
+the suite probes for; `meta.json` opts into the suite. It reads the body
+with `plod::body`, at most 1 MiB, as its `Content-Type` says: JSON with Goose's `json`
+reader, at most 64 levels deep and with numbers of at most 1,000 bytes; a form's pairs
+with goose-http's `http::each_form`, at most 1,000; and multipart with
+`http::each_part`, at most 1,000 parts. It answers 200 with the count of values, pairs,
+or parts, 413 past a limit, and 400 for a body that doesn't parse. Neither Plod nor
+goose-http decodes a request's `Content-Encoding`, so a body with one other than
+`identity` gets 415.
+
+It serves gRPC's `POST /benchmark.BenchmarkService/GetSum` too, for unary-grpc and
+unary-grpc-tls. The SumRequest is read and the
+SumReply written with `plod.protobuf`, Plod's Protocol Buffers codec, one call per
+field. `plod::grpc_message` unframes the request's message, and `plod::grpc_reply`
+frames the reply and sends it with `grpc-status: 0` in the trailers, which goose-http
+sends on h2 as a HEADERS frame after the DATA. A message that is compressed, framed
+wrong, or malformed gets `grpc-status: 3` in the head, from `plod::grpc_status`.
+unary-grpc is served by h2 with prior knowledge on
+8080, beside HTTP/1.1, which goose-http serves from `v0.6.2`.
 
 production-stack's cache is in process, which the profile allows, as tako's and
 libuvcpp's are. It holds each item's and user's row, decoded, for 1 and 30 seconds, and
@@ -77,14 +111,17 @@ over keys without such a bound needs a capacity and eviction.
 Each is documented configuration, set as the documentation says, not tuning.
 
 - Workers: goose-http's default, one per CPU of the container's cpuset
-  ([`http::worker_count`](https://github.com/kaitk/goose-http/blob/v0.5.9/docs/api.md#config-and-shutdown)).
+  ([`http::worker_count`](https://github.com/kaitk/goose-http/blob/v0.6.3/docs/api.md#config-and-shutdown)).
 - `mail_slots` and `max_waiting` turn waiting on, and are 0 by default
-  ([answers that wait](https://github.com/kaitk/goose-http/blob/v0.5.9/docs/api.md#answers-that-wait)):
-  `/delay` and `/async-db` need them. `max_waiting` is a worker's connection limit,
+  ([answers that wait](https://github.com/kaitk/goose-http/blob/v0.6.3/docs/api.md#answers-that-wait)):
+  `/delay`, `/async-db`, and `/fortunes` need them. `max_waiting` is a worker's connection limit,
   `max_conns`: one wait per connection.
+- `max_conns` is 65,536 a worker, not the default 16,384: the connections-1m profiles
+  spread connections unevenly across workers (SO_REUSEPORT), and the default leaves
+  some unplaced at 1M. It costs no memory until connections arrive.
 - production-stack's cache follows Plod's production guidance for lanes that every
   worker asks
-  ([sizing a lane's admissions and boxes](https://github.com/kaitk/plod/blob/v0.5.9/docs/best-practices/lanes.md#67-sizing-a-lanes-admissions-and-boxes)).
+  ([sizing a lane's admissions and boxes](https://github.com/kaitk/plod/blob/v0.5.21/docs/best-practices/lanes.md#67-sizing-a-lanes-admissions-and-boxes)).
   A worker admits at most 1,024 asks to the lanes at once, less its Postgres pool's
   hand-overs: 1,015 at 24 workers (`admission` in `app.goose`).
   The profile's load keeps about 16,000 requests in flight at the edge, 1,024 h2

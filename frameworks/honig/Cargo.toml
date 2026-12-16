@@ -3,11 +3,16 @@ name = "httparena-honig"
 version = "0.1.0"
 edition = "2024"
 
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# A handler is an `async fn` even when it does not await yet: `generate` prints it so.
+unused_async_trait_impl = "allow"
+
 [workspace]
 members = ["db"]
 
 [workspace.dependencies]
-deadpool-postgres = "0.14"
+deadpool-postgres = "0.15"
 futures = "0.3"
 postgres-protocol = "0.6"
 postgres-types = { version = "0.2", features = ["derive"] }
@@ -19,23 +24,35 @@ tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 db = { path = "db", default-features = false, features = ["deadpool"] }
 deadpool-postgres.workspace = true
 askama = "0.16"
-honig = { version = "0.0.4", features = ["server", "simd"] }
-hyper = { version = "1", features = ["http1", "server"] }
+futures.workspace = true
+honig = { version = "0.0.6", features = ["base64", "idn", "pattern", "server", "simd"] }
+bytes = "1"
+http = "1"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
+moka = { version = "0.12", features = ["sync"] }
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
+tokio-io-timeout = "1"
+tower-http = { version = "0.7", features = ["compression-gzip"] }
 serde.workspace = true
 serde_json.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 snmalloc-rs = "0.7"
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 
 [package.metadata.honig.api]
-descriptions = ["openapi.json"]
+descriptions = ["spec/openapi.json"]
+overlays = ["spec/openapi.overlay.json"]
 client = false
 server = { allow_unimplemented = true }
+
+[package.metadata.honig.gateway]
+descriptions = ["spec/openapi-gateway.json"]
+overlays = ["spec/openapi-gateway.overlay.json"]
+client = false
 
 [profile.release]
 opt-level = 3

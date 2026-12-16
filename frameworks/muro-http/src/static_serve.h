@@ -1,6 +1,6 @@
 /* static_serve.h: interface of the static file handler (static_serve.c).
    Copied unchanged from examples/static/static_serve.h in murolang/muro-http at
-   commit 68ad3e3bb1e0caa45984c421cd451f1706fd7ced (MIT License,
+   commit e67f6cdd0fda3e36ec3369f33e1994d2a66c89d1 (MIT License,
    Copyright (c) 2026 Murolang; see LICENSE in this folder). It targets
    the C host API of muro-http at that commit. */
 #line 1

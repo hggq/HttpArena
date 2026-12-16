@@ -1,0 +1,31 @@
+{
+  "display_name": "crocket",
+  "language": "C++",
+  "type": "emerging",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": true,
+    "request": true,
+    "response": true
+  },
+  "engine": "h2o",
+  "description": "crocket 0.5.3 on h2o. Routes are annotated functions discovered with C++26 reflection, query strings bind onto structs, Json<T> responses, and the delay waits as a coroutine on the event loop. Release defaults, with the in-flight limit raised to 65536 and the connection limit raised to 1048576 to fit the benchmark's connection counts. POST /json parses the body into json::Value and writes it back with its arrays reordered. GetSum is a crocket gRPC method served over h2c on the same port.",
+  "repo": "https://github.com/sean3z/crocket",
+  "website": "https://crocket.dev",
+  "enabled": true,
+  "tests": [
+    "baseline",
+    "limited-conn",
+    "latency-1m",
+    "latency-10k",
+    "connections-1m",
+    "uneven-con",
+    "json",
+    "unary-grpc",
+    "async"
+  ],
+  "maintainers": [
+    "sean3z"
+  ]
+}

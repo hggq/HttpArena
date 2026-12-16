@@ -5,7 +5,7 @@ WORKDIR /src
 RUN rustup component add llvm-tools
 COPY Cargo.toml Cargo.lock ./
 # Install the CLI from the same Corten revision as the app.
-RUN cli_rev=c6d973c068e00fa4c021c0942174135bbf82a586; \
+RUN cli_rev=282ab54baae279928565e5feba48da5655f1b5d2; \
     framework_rev=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["corten"]["rev"])') && \
     (test "$cli_rev" = "$framework_rev" || { printf 'Corten CLI rev %s does not match framework rev %s\n' "$cli_rev" "$framework_rev" >&2; exit 1; }) && \
     cargo install --locked --root /usr/local --git https://github.com/corten-run/corten \

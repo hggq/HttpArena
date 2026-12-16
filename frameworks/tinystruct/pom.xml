@@ -12,9 +12,9 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <tinystruct.version>1.8.1</tinystruct.version>
-        <tinystruct-netty.version>1.1.16</tinystruct-netty.version>
-        <netty.version>4.2.21.Final</netty.version>
+        <tinystruct.version>1.8.2</tinystruct.version>
+        <tinystruct-netty.version>1.1.18</tinystruct-netty.version>
+        <netty.version>4.2.22.Final</netty.version>
     </properties>
 
     <dependencyManagement>
@@ -41,6 +41,13 @@
             <groupId>org.tinystruct</groupId>
             <artifactId>tinystruct-netty-http-server</artifactId>
             <version>${tinystruct-netty.version}</version>
+        </dependency>
+        <!-- lets the Netty module's response compression offer br (json-comp); brotli4j's POM adds
+             the native library for the build OS, so the Linux Docker build gets native-linux-x86_64 -->
+        <dependency>
+            <groupId>com.aayushatharva.brotli4j</groupId>
+            <artifactId>brotli4j</artifactId>
+            <version>1.24.0</version>
         </dependency>
         <!-- native epoll transport; NettyHttpServer uses it when Epoll.isAvailable() -->
         <dependency>

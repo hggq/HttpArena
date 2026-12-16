@@ -2,36 +2,44 @@ use std::{sync::Arc, time::Duration};
 
 use rama::{
     Layer,
-    crypto::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
     http::{
-        layer::{compression::CompressionLayer, error_handling::ErrorHandlerLayer},
-        server::HttpServer,
+        Response,
         service::{
-            fs::ServeDir,
+            fs::{ServeDir, ServeDirFileIo},
             web::{
                 Router,
                 extract::{Bytes, Path, Query, State},
-                response::Json,
+                response::{IntoResponse, Json},
             },
         },
         ws::handshake::server::WebSocketAcceptor,
     },
     layer::ConsumeErrLayer,
-    rt::Executor,
-    tcp::server::TcpListener,
-    tls::{
-        rustls::server::TlsAcceptorLayer,
-        server::{ServerAuthData, TlsServerConfig},
-    },
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
+
+mod db;
+mod gateway;
+mod grpc;
+mod server;
+
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+struct App {
+    dataset: Vec<DatasetItem>,
+    db: db::Database,
+}
 
 const DATASET_PATH: &str = "/data/dataset.json";
 const STATIC_DIR: &str = "/data/static";
-const CERT_PATH: &str = "/certs/server.crt";
-const KEY_PATH: &str = "/certs/server.key";
 
-#[derive(Deserialize)]
+fn main() {
+    server::run();
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
 struct Rating {
     score: i64,
     count: i64,
@@ -50,12 +58,6 @@ struct DatasetItem {
 }
 
 #[derive(Serialize)]
-struct ProcessedRating {
-    score: i64,
-    count: i64,
-}
-
-#[derive(Serialize)]
 struct ProcessedItem<'a> {
     id: i64,
     name: &'a str,
@@ -64,14 +66,35 @@ struct ProcessedItem<'a> {
     quantity: i64,
     active: bool,
     tags: &'a [Box<str>],
-    rating: ProcessedRating,
+    rating: Rating,
     total: i64,
 }
 
 #[derive(Serialize)]
-struct JsonResponse<'a> {
-    items: Vec<ProcessedItem<'a>>,
+struct JsonResponse<T> {
+    items: T,
     count: usize,
+}
+
+// Serialize each borrowed item directly into Rama's JSON response buffer.
+struct Items<I>(I);
+
+impl<I> Serialize for Items<I>
+where
+    I: Iterator + Clone,
+    I::Item: Serialize,
+{
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.clone())
+    }
+}
+
+fn json_items(items: impl ExactSizeIterator<Item = impl Serialize> + Clone) -> Response {
+    Json(JsonResponse {
+        count: items.len(),
+        items: Items(items),
+    })
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -95,15 +118,11 @@ struct DelayPath {
     ms: u64,
 }
 
-type Dataset = &'static [DatasetItem];
-
-fn load_dataset() -> Dataset {
-    let items: Vec<DatasetItem> = std::fs::read(DATASET_PATH)
+fn load_dataset() -> Vec<DatasetItem> {
+    std::fs::read(DATASET_PATH)
         .ok()
         .and_then(|raw| serde_json::from_slice(&raw).ok())
-        .unwrap_or_default();
-    // leaked once so responses borrow the items instead of cloning them
-    Box::leak(items.into_boxed_slice())
+        .unwrap_or_default()
 }
 
 fn sum(query: &SumQuery) -> i64 {
@@ -130,93 +149,105 @@ async fn delay(Path(DelayPath { ms }): Path<DelayPath>) -> String {
 }
 
 async fn json(
-    State(dataset): State<Dataset>,
+    State(state): State<Arc<App>>,
     Path(JsonPath { count }): Path<JsonPath>,
     Query(JsonQuery { m }): Query<JsonQuery>,
-) -> Json<JsonResponse<'static>> {
+) -> Response {
+    let dataset = &state.dataset;
     let m = m.unwrap_or(1);
-    let items: Vec<_> = dataset[..count.min(dataset.len())]
-        .iter()
-        .map(|item| ProcessedItem {
-            id: item.id,
-            name: &item.name,
-            category: &item.category,
-            price: item.price,
-            quantity: item.quantity,
-            active: item.active,
-            tags: &item.tags,
-            rating: ProcessedRating {
-                score: item.rating.score,
-                count: item.rating.count,
-            },
-            total: item.price * item.quantity * m,
-        })
-        .collect();
-    let count = items.len();
-    Json(JsonResponse { items, count })
+    json_items(
+        dataset[..count.min(dataset.len())]
+            .iter()
+            .map(|item| ProcessedItem {
+                id: item.id,
+                name: &item.name,
+                category: &item.category,
+                price: item.price,
+                quantity: item.quantity,
+                active: item.active,
+                tags: &item.tags,
+                rating: item.rating,
+                total: item.price * item.quantity * m,
+            }),
+    )
 }
 
 async fn echo(Bytes(body): Bytes) -> rama::bytes::Bytes {
     body
 }
 
-fn load_tls_config() -> Option<TlsServerConfig> {
-    let cert_chain = CertificateDer::pem_file_iter(CERT_PATH)
-        .ok()?
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let key = PrivateKeyDer::from_pem_file(KEY_PATH).ok()?;
-    Some(TlsServerConfig::new().with_server_auth(ServerAuthData::new(cert_chain, key)))
+#[derive(Deserialize)]
+struct Rotation {
+    k: usize,
 }
 
-#[tokio::main]
-async fn main() {
-    let router = Router::new_with_state(load_dataset())
-        .with_get("/pipeline", "ok")
+async fn round_trip(
+    Query(Rotation { k }): Query<Rotation>,
+    Json(mut doc): Json<Value>,
+) -> Json<Value> {
+    fn reorder(value: &mut Value, k: usize) {
+        match value {
+            Value::Array(values) => {
+                let n = values.len();
+                if n > 1 {
+                    values.reverse();
+                    values.rotate_right(k % n);
+                }
+                for v in values {
+                    reorder(v, k);
+                }
+            }
+            Value::Object(map) => {
+                for v in map.values_mut() {
+                    reorder(v, k);
+                }
+            }
+            _ => {}
+        }
+    }
+    reorder(&mut doc, k);
+    Json(doc)
+}
+
+async fn application(edge: bool, tuned: bool) -> Router<Arc<App>> {
+    let mut files = ServeDir::new(STATIC_DIR)
+        .with_precompressed_br()
+        .with_precompressed_gzip();
+    if tuned {
+        files = files.with_file_io(ServeDirFileIo::Worker);
+    }
+    let state = Arc::new(App {
+        dataset: load_dataset(),
+        db: db::Database::new().await,
+    });
+    let router = Router::new_with_state(state).with_endpoint_service("/static", files);
+    if edge {
+        return gateway::routes(router);
+    }
+    let router = if std::env::var_os("REDIS_URL").is_some() {
+        router
+            .with_get("/api/items/{id}", db::item)
+            .with_post("/api/items/{id}", db::update)
+            .with_get("/api/me", db::me)
+    } else {
+        router
+    };
+    router
         .with_get("/baseline11", baseline_get)
         .with_post("/baseline11", baseline_post)
         .with_get("/baseline2", baseline_get)
         .with_get("/delay/{ms}", delay)
         .with_get("/json/{count}", json)
+        .with_post("/json", round_trip)
+        .with_get("/async-db", db::range)
+        .with_get("/fortunes", db::fortunes)
+        .with_get("/public/baseline", baseline_get)
+        .with_get("/public/json/{count}", json)
+        .with_post("/benchmark.BenchmarkService/GetSum", grpc::server())
         .with_post("/echo", echo)
         .with_get(
             "/ws",
             ConsumeErrLayer::trace_as_debug()
                 .into_layer(WebSocketAcceptor::new().into_echo_service()),
         )
-        .with_endpoint_service(
-            "/static",
-            ServeDir::new(STATIC_DIR)
-                .with_precompressed_br()
-                .with_precompressed_gzip(),
-        );
-    let app = Arc::new((CompressionLayer::new(), ErrorHandlerLayer::new()).into_layer(router));
-
-    let exec = Executor::default();
-    let h1 = HttpServer::new_http1(exec.clone()).service(app.clone());
-    let h2 = HttpServer::new_h2(exec.clone()).service(app);
-    let bind = async |addr: &str| {
-        TcpListener::bind_address(addr, exec.clone())
-            .await
-            .expect("bind tcp listener")
-    };
-
-    // One protocol per port: 8080 HTTP/1.1 and WebSocket, 8082 h2c with prior knowledge.
-    let mut servers = vec![
-        tokio::spawn(bind("0.0.0.0:8080").await.serve(h1.clone())),
-        tokio::spawn(bind("0.0.0.0:8082").await.serve(h2.clone())),
-    ];
-
-    // TLS listeners only exist when the harness mounts the certificates:
-    // 8081 HTTP/1.1 over TLS, 8443 HTTP/2 over TLS.
-    if let Some(tls) = load_tls_config() {
-        let h1_tls = TlsAcceptorLayer::new(tls.clone().with_alpn_http_1()).into_layer(h1);
-        let h2_tls = TlsAcceptorLayer::new(tls.with_alpn_http_2()).into_layer(h2);
-        servers.push(tokio::spawn(bind("0.0.0.0:8081").await.serve(h1_tls)));
-        servers.push(tokio::spawn(bind("0.0.0.0:8443").await.serve(h2_tls)));
-    }
-
-    for server in servers {
-        let _ = server.await;
-    }
 }

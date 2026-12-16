@@ -205,6 +205,15 @@
         "description": "JWT-authenticated user profile read, 10% of the read workload. The edge proxy sets `X-User-Id` from the verified JWT `sub` claim; the framework reads this header and performs a cache-aside lookup on `user:{id}` (TTL ≤ 30 seconds) against the `users` table. The benchmark token belongs to user 42.\n\nSQL on cache miss: `SELECT id, name, email, plan FROM users WHERE id = $1`",
         "operationId": "apiMeGet",
         "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "required": true,
+            "description": "The `sub` claim of the verified JWT, set by the edge from authsvc's answer",
+            "schema": { "type": "integer", "format": "int32", "example": 42 }
+          }
+        ],
         "externalDocs": {
           "description": "Implementation Guidelines",
           "url": "https://http-arena.com/docs/test-profiles/gateway/production-stack/implementation/"
@@ -375,7 +384,7 @@
             "type": "integer",
             "format": "int32",
             "description": "Number of items returned. Must equal the `count` route parameter.",
-            "example": 25
+            "example": 5
           }
         }
       },

@@ -17,17 +17,20 @@ side of the [`fib`](../fib) entry.
 
 ## Notes
 
-- **Configuration**: `fib.DefaultConfig()` and `websocket.NewHandler`, served through fib's
-  `prefork` package as fiber's entry is through `EnablePrefork`: a master process starts a child
-  for every two CPUs, each with two Ps, and every child listens on `:8080` with `SO_REUSEPORT`,
-  so the kernel spreads the connections over them and each connection is accepted, served and
-  closed in one child. One process with an event loop per four CPUs echoed about 2.96M messages
-  a second on 64 CPUs, and 1.65M on echo-ws-limited, which reconnects after every ten
-  messages.
+- **Configuration**: `fib.DefaultConfig()` and `websocket.NewHandler`, served from this one
+  process: `run` binds `:8080` on an engine sized to the container's CPUs, and SIGINT and
+  SIGTERM cancel the context that stops it.
+- The entry opts into HttpArena's `/resilience` suite (`"resilience": true` in `meta.json`);
+  its four WebSocket attacks run against `/ws`. The parser-differential attacks post to
+  `/parse`, which this entry does not serve, but its connection handler answers a
+  non-handshake request with 400 rather than 404, so the suite cannot tell the path is
+  absent and those six read survived rather than no-endpoint. For the suite's 4 GiB box a
+  message is capped at 64 KiB, handshake headers at 16 KiB, a connection's send queue at
+  64 KiB and the engine's pending total at 256 MiB.
 - fib's `websocket.ServerHandler` is a connection handler of its own rather than a route on
   the HTTP handler: it answers the upgrade on the engine's connections and then parses frames
   from the buffer the event loop read into. A message is echoed with `WriteMessage` on the
-  loop that read it, with no goroutine per connection. A request that is not an upgrade gets
-  400.
+  loop that read it, with no goroutine per connection. A request to `/ws` that is not an upgrade
+  gets 400, and any other path gets 404.
 - The handler sets no `Open` callback and no `CheckOrigin`, so fib validates the handshake
   without building an `*http.Request` for it.
