@@ -264,7 +264,7 @@ void rotate_arrays_recursive(obj_val &v, long long k)
 //   GET  /json/<count>?m=<m>  → techempower: slice the static dataset by count
 //                        (pathinfos[1]), compute total = price * qty * m.
 //@urlpath(null,json)
-std::string arena_json(std::shared_ptr<httppeer> peer)
+asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
 {
     // ── Dispatch by path: no count segment → HttpArena round-trip ────
     if (peer->pathinfos.size() == 1)
@@ -276,7 +276,7 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
             peer->status(400);
             peer->type("application/json");
             peer->output = "{}";
-            return "";
+            co_return "";
         }
         const long long k = peer->get["k"].to_int();
 
@@ -287,14 +287,14 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
             peer->status(400);
             peer->type("application/json");
             peer->output = "{}";
-            return "";
+            co_return "";
         }
 
         rotate_arrays_recursive(peer->json, k);
 
         peer->type("application/json");
         peer->output = peer->json.to_json_uncode();
-        return "";
+        co_return "";
     }
 
     // ── GET (or other): techempower dataset by count from path segment ───
@@ -322,7 +322,7 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
     {
         peer->status(400);
         peer->output = "{}";
-        return "";
+        co_return "";
     }
 
     // thread-local response struct: each worker thread owns its own copy,
@@ -373,7 +373,7 @@ std::string arena_json(std::shared_ptr<httppeer> peer)
         http::json_encode(peer->output, rows, false);
     }
 
-    return "";
+    co_return "";
 }
 
 //@urlpath(null,delay/:ms)
