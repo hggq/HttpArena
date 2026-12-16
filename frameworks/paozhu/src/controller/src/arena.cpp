@@ -13,6 +13,7 @@
 #include <asio/use_awaitable.hpp>
 #include <zlib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -23,14 +24,6 @@
 #include <utility>
 #include <vector>
 
-// HttpArena handlers for the paozhu clean scaffold.
-//
-// Routes are picked up by paozhu_pre at build time: every //@urlpath(...)
-// annotation registers the function that follows it. Path parameters must be
-// the last segment, so /json/:count and /delay/:ms are registered as the fixed
-// prefixes /json and /delay with a parameter-name table. /static/* carries no
-// route here: the router misses the dotted URL and the native static path
-// serves /data/static/<file> from the three-tier cache.
 namespace
 {
 
@@ -50,10 +43,17 @@ std::vector<http::arena_item_t> load_dataset()
     return items;
 }
 
-const std::vector<http::arena_item_t> &dataset()
+// 全局一次解析 dataset.json，每个 worker 线程启动时拷贝一份独立副本。
+// handler 内原地写 total（per-request，线程独占无竞争），指针直接入 rows。
+static const std::vector<http::arena_item_t> &global_dataset()
 {
-    // Function-local static: initialized once, thread-safe under C++11+.
     static const std::vector<http::arena_item_t> items = load_dataset();
+    return items;
+}
+
+std::vector<http::arena_item_t> &dataset()
+{
+    thread_local std::vector<http::arena_item_t> items = global_dataset();
     return items;
 }
 
@@ -104,13 +104,6 @@ std::string raw_body(const std::shared_ptr<http::httppeer> &peer)
 namespace http
 {
 
-// Parse endpoint for HttpArena resilience parser-differential attacks.
-// The framework parses the request body (form-urlencoded, multipart, raw)
-// before the handler is invoked; we just return 200. The attacker-supplied
-// Content-Encoding header (gzip/deflate) is not auto-decoded by the framework
-// so decompression-bomb and decomp-codec-bypass can't explode here — the
-// payload travels as raw bytes. hashdos/multipart-flood are bounded by the
-// framework-level field/part cap added in cost_define.h.
 //@urlpath(null,parse)
 asio::awaitable<std::string> arena_parse(std::shared_ptr<httppeer> peer)
 {
@@ -226,12 +219,87 @@ asio::awaitable<std::string> arena_baseline2(std::shared_ptr<httppeer> peer)
     peer->output = std::to_string(sum);
     co_return "";
 }
+// Reverse every array in the document and rotate each right by k places.
+// Arrays of <2 elements stay unchanged. Objects keep their key order (free).
+void rotate_arrays_recursive(obj_val &v, long long k)
+{
+    if (v.is_array())
+    {
+        auto &arr = v.as_array();
+        const std::size_t n = arr.size();
+        if (n >= 2)
+        {
+            std::reverse(arr.begin(), arr.end());
+            const std::size_t shift = static_cast<std::size_t>(k % static_cast<long long>(n));
+            if (shift > 0)
+            {
+                std::rotate(arr.begin(), arr.end() - shift, arr.end());
+            }
+        }
+        for (auto &elem : arr)
+        {
+            rotate_arrays_recursive(elem, k);
+        }
+    }
+    else if (v.is_object())
+    {
+        auto &obj = v.as_object();
+        for (auto &kv : obj)
+        {
+            rotate_arrays_recursive(kv.second, k);
+        }
+    }
+}
 
-//@urlpath(null,json/:count)
+// Unified /json route handling both HttpArena round-trip and techempower dataset.
+// paozhu_pre strips /:count from json/:count, so both registrations collapse to
+// the same /json key; keep one handler and dispatch by method + path.
+//
+//   POST /json?k=<k>  → HttpArena round-trip: framework auto-parses body into
+//                        peer->json, reverse every array at every depth, rotate
+//                        each right by k, serialize back.
+//   GET  /json/<count>?m=<m>  → techempower: slice the static dataset by count
+//                        (pathinfos[1]), compute total = price * qty * m.
+//@urlpath(json)
 asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
 {
-    const std::vector<http::arena_item_t> &items = dataset();
-    const long long count      = peer->get["count"].to_int();
+    // ── Dispatch by path: no count segment → HttpArena round-trip ────
+    if (peer->pathinfos.size() == 1)
+    {
+        // Framework clears peer->json on parse failure or empty body; NIL → 400.
+        if (peer->json.is_null())
+        {
+            peer->status(400);
+            peer->type("application/json");
+            peer->output = "{}";
+            co_return "";
+        }
+        const long long k = peer->get["k"].to_int();
+
+        rotate_arrays_recursive(peer->json, k);
+
+        peer->type("application/json");
+        peer->output = peer->json.to_json_uncode();
+        co_return "";
+    }
+
+    // ── GET (or other): techempower dataset by count from path segment ───
+    auto &items = dataset();
+    // pathinfos = ["json", "50"] for GET /json/50; segment [1] holds the count.
+    long long count = 0;
+    if (peer->pathinfos.size() >= 2)
+    {
+        const std::string_view seg = peer->pathinfos[1];
+        for (char c : seg)
+        {
+            if (c < '0' || c > '9')
+            {
+                count = 0;
+                break;
+            }
+            count = count * 10 + (c - '0');
+        }
+    }
     const obj_val &g           = peer->get;
     const long long multiplier = g["m"].is_null() ? 1 : g["m"].to_int();
 
@@ -242,112 +310,65 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         peer->output = "{}";
         co_return "";
     }
-    // Zero-copy: response_view wraps the immutable dataset vector with a
-    // per-request slice size; the encode callback fills the computed total
-    // field on a stack-allocated item view, no item copy, no response struct.
-    peer->output.clear();
-    peer->output.reserve(32 + static_cast<std::size_t>(count) * 256);
-    http::json_encode(
-        peer->output,
-        http::arena_response_view_t{&items, static_cast<unsigned int>(count)},
-        [multiplier](http::arena_item_t_view_t &v) {
-            v.total = static_cast<long long>(v.src->price) * v.src->quantity * multiplier;
-        },
-        false);
+
+    // thread-local response struct: each worker thread owns its own copy,
+    // pointers point directly into thread_local dataset items.
+    thread_local http::arena_response_out_t rows;
+    rows.items.clear();
+    rows.items.reserve(static_cast<std::size_t>(count));
+    rows.count = static_cast<int>(count);
+    for (long long i = 0; i < count; ++i)
+    {
+        auto &b = items[static_cast<std::size_t>(i)];
+        b.total = static_cast<long long>(b.price) * b.quantity * multiplier;
+        rows.items.emplace_back(&b);
+    }
 
     // see frameworks/actix/src/main.rs L309
     // Fastest compression: gzip Z_BEST_SPEED=1 / brotli quality=1
     if (peer->state.br)
     {
-        std::string compressed;
-        if (http::brotli_encode(peer->output, compressed, 1))
+        std::string body;
+        body.reserve(static_cast<std::size_t>(rows.count) * 150);
+        http::json_encode(body, rows, false);
+        if (http::brotli_encode(body, peer->output, 1))
         {
-            peer->output = std::move(compressed);
             peer->compress = 2;
+        }
+        else
+        {
+            peer->output = std::move(body);
         }
     }
     else if (peer->state.gzip)
     {
-        std::string compressed;
-        if (http::compress(peer->output.data(), peer->output.size(), compressed, Z_BEST_SPEED) == Z_OK)
+        std::string body;
+        body.reserve(static_cast<std::size_t>(rows.count) * 150);
+        http::json_encode(body, rows, false);
+        if (http::compress(body.data(), body.size(), peer->output, Z_BEST_SPEED) == Z_OK)
         {
-            peer->output = std::move(compressed);
             peer->compress = 1;
         }
+        else
+        {
+            peer->output = std::move(body);
+        }
+    }
+    else
+    {
+        http::json_encode(peer->output, rows, false);
     }
 
     co_return "";
 }
 
-////@urlpath(null,hotcachestaticfile)
-// asio::awaitable<std::string> arena_hotcachestaticfile(std::shared_ptr<httppeer> peer)
-// {
-//     // 框架三层静态缓存的批量预热入口：一次请求把 /data/static 下所有
-//     // ≤512KB 的源文件装进全局 L1（raw + .br/.gz 兄弟槽）。HttpArena 容器
-//     // 固定 wwwpath=/data，与 server.conf 一致，硬编码省掉每次请求的 sitepath
-//     // 拷贝和 '/' 补全。键与 get_fileinfo() 拼 sendfilename 逐字节对齐。
-//     std::string root = "/data/static";
-
-//     unsigned int warmed = 0;
-//     unsigned int skipped = 0;
-//     std::error_code ec;
-//     std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
-//     while (!ec && it != std::filesystem::directory_iterator{})
-//     {
-//         const std::string path = it->path().string();
-//         const std::string ext  = get_fileext(path);
-//         it.increment(ec);
-//         if (ext == "br" || ext == "gz")
-//         {
-//             continue; // 兄弟文件随源文件一起挂进对应 codec 槽
-//         }
-//         struct stat st {};
-//         if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-//             static_cast<std::size_t>(st.st_size) > STATIC_MEM_MAX_FILE_SIZE)
-//         {
-//             ++skipped;
-//             continue;
-//         }
-//         auto entry = static_mem_lookup(path, st);
-//         if (!entry)
-//         {
-//             std::string content;
-//             if (static_mem_read_file(path, st, content))
-//             {
-//                 entry = static_mem_store_raw(path, st, std::move(content));
-//             }
-//         }
-//         if (!entry)
-//         {
-//             ++skipped;
-//             continue;
-//         }
-//         if (mime_compress.count(ext) > 0)
-//         {
-//             // 一站式预热：读源旁 .br/.gz、挂 L1 双槽，并由框架把正文镜像进
-//             // temp/statichtml 的 L2 缓存目录；业务目录保持只读。
-//             static_mem_warmup_compressed_both(entry, path, st);
-//         }
-//         ++warmed;
-//     }
-//     peer->status(200);
-//     peer->type("text/plain");
-//     peer->output = "warm=" + std::to_string(warmed) + " skip=" + std::to_string(skipped);
-//     co_return "";
-// }
-
 //@urlpath(null,delay/:ms)
 asio::awaitable<std::string> arena_delay(std::shared_ptr<httppeer> peer)
 {
-    // Echo the raw path parameter: /delay/0 must answer "0", not a default.
-    const std::string text = peer->get["ms"].to_string();
-    char *end              = nullptr;
-    const long long asked  = std::strtoll(text.c_str(), &end, 10);
-    long long ms           = (end == text.c_str() || asked < 0) ? 0 : asked;
-    if (ms > 5000)
-    {
-        ms = 5000;
-    }
+    // /delay/:ms — 直接 obj_val::to_int()，不用先 to_string 再 strtoll。
+    long long ms = peer->get["ms"].to_int();
+    if (ms < 0) ms = 0;
+    if (ms > 5000) ms = 5000;
 
     // One timer per request, suspended on the coroutine's own executor. The
     // async profile holds 32K connections, so a blocking sleep here would
@@ -361,7 +382,7 @@ asio::awaitable<std::string> arena_delay(std::shared_ptr<httppeer> peer)
     }
 
     peer->type("text/plain");
-    peer->output = text;
+    peer->output = peer->get["ms"].to_string();
     co_return "";
 }
 
