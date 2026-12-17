@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "JSON over HTTP/2 Cleartext Benchmark: Implementation Guide"
 description: "Endpoint contract, request and response shapes, and the anti-cheat constraints a framework must satisfy for the JSON over HTTP/2 cleartext benchmark."
 ---
-{{< type-rules standard="Must use the framework standard JSON serialization and standard HTTP/2 cleartext configuration. No pre-serialized caches, no custom serializers, no bypassing the framework response pipeline." tuned="May use alternative JSON libraries (simd-json, sonic-json), tune HTTP/2 stream and window parameters, and apply framework-specific optimizations. The JSON body must still be serialized per request from live data - pre-computed / pre-serialized response caches or response-lookup tables are not allowed on either type; they short-circuit the serialization workload the profile exists to measure." engine="No specific rules. Ranked separately from frameworks." >}}
+{{< type-rules standard="Must use the framework standard JSON serialization and standard HTTP/2 cleartext configuration. No pre-serialized caches, no custom serializers, no bypassing the framework response pipeline." tuned="The implementation is Standard's: the framework's standard JSON serializer, every response serialized on its request from the dataset's values, no answer shared between streams in flight. May tune HTTP/2 stream and window parameters and the framework's settings." engine="Every request serializes its body from the dataset's values: no response, body or item is kept serialized between requests, whole or in part. No answer is shared between streams in flight. Otherwise free. Ranked separately from frameworks." >}}
 
 Same `/json` workload as [JSON TLS](../../h1/json-tls/) (dataset slice + per-item derived field + JSON serialization) served over HTTP/2 cleartext. Exercises the JSON pipeline under multiplexed h2 streams without the TLS CPU tax the `baseline-h2` profile carries.
 
@@ -18,7 +18,7 @@ The load generator rotates through the same seven `(count, m)` pairs as [JSON TL
 
 `(1, 3)`, `(5, 7)`, `(10, 2)`, `(15, 5)`, `(25, 4)`, `(40, 8)`, `(50, 6)`
 
-`count` selects a slice of the shared `/data/dataset.json` (50 items); `m` is the per-request multiplier that feeds into each item's `total = price × quantity × m`. Different multipliers per request ensure naive caching by path returns wrong values.
+`count` selects a slice of the shared `/data/dataset.json` (50 items); `m` is the per-request multiplier that feeds into each item's `total = price × quantity × m`. Seven URLs repeat for the whole run, so the run cannot tell a cache keyed on the URL from the work: the rules forbid one.
 
 ## What it measures
 

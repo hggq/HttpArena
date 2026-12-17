@@ -2,6 +2,8 @@
 title: Directory Structure
 seo_title: "Framework Directory Structure"
 description: "The files every HttpArena entry provides under frameworks/, and what each one is used for during build, validation and benchmarking."
+rules: all
+rules_index: true
 ---
 
 Create a directory under `frameworks/` with your framework's name:

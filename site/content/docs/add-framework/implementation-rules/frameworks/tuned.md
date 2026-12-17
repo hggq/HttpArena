@@ -1,35 +1,38 @@
 ---
 title: Tuned
 seo_title: "Tuned Mode Rules"
-description: "Tuned mode allows non-default configuration, experimental flags and optimizations beyond what a framework ships with by default."
+description: "Tuned mode changes how the framework and its runtime are configured and built, nothing else: the endpoints are implemented exactly as Standard requires."
 weight: 2
+rules: tuned
 ---
 
-Tuned mode (`mode: tuned`) gives a framework entry more freedom. It can use non-default configurations, experimental flags, and optimizations that go beyond standard framework usage. Tuned entries are marked with a ring on the leaderboard and shown alongside standard ones.
+Tuned mode (`mode: tuned`) changes how the framework and its runtime are configured and built - nothing else. The endpoints are implemented exactly as [Standard](../standard/) requires: the same framework APIs, the same JSON library and serializer, the same template engine, compression, static file handler, gRPC and WebSocket code. A tuned entry gains only what configuration gives the framework, never anything in the test's implementation. Tuned entries are marked with a ring on the leaderboard and shown alongside standard ones.
 
-## What is allowed
+## What Tuned relaxes
 
-- Alternative JSON serializers (simd-json, sonic-json, etc.)
-- Custom buffer sizes and TCP socket options
-- Experimental or unstable framework flags
-- Custom thread pools and worker configurations
-- Non-default GC settings without documentation requirement
-- Framework-specific performance flags not recommended for production
-- Any compression approach for static files - custom compression, pre-compressed file serving, alternative compression libraries
+Three Standard rules, and only these:
 
-## What is NOT allowed
+- [Settings must be production-documented](../standard/#settings-must-be-production-documented): a tuned entry may configure the framework and its runtime beyond what their production documentation recommends, including the settings Standard keeps at their defaults.
+- The build options in that rule: build options the framework ships off by default, and profile-guided optimization, including profiles trained on this benchmark's requests.
+- The release requirement of [Released versions, used as released](../standard/#released-versions-used-as-released): pre-release versions of the runtime, the framework and its libraries. The framework is still used as released - no patches, no fork.
 
-- **Pre-computed response bodies** - serializing a fixed response at startup and returning the same bytes per request (e.g. caching a JSON blob and writing it back unchanged). The serialization + compression work is the workload; bypassing it defeats the measurement.
-- **Response caching** - memoizing the full HTTP response body keyed by URL/params and replaying it. This is distinct from upstream data caching (DB query results, JWT verification, etc.), which remains allowed where the profile calls for it (e.g. the cache-aside reads in Production Stack).
-- **Hand-rolled static file caching** - reading the directory into a map at startup, holding pre-loaded buffers, or memory-mapping the files in the entry. Serving static files from memory is allowed, but the cache has to be the framework's own static file handler rather than one assembled here, and it has to follow the disk: replace a file and the next response must carry the new bytes. Pre-rendered response headers and pre-compressed `.gz`/`.br` variants on disk are still fine.
+Every other Standard rule binds a tuned entry as it binds a standard one.
 
-## What is still required
+## What configuration covers
 
-- Must use the framework's HTTP server (not a raw socket replacement)
-- Must implement all endpoint specs correctly
-- Must pass the validation suite
-- The framework dependency must be a real, published framework
+- Settings and flags of the framework and its runtime, experimental or unstable ones and framework-specific performance flags included
+- Worker, thread-pool and event-loop configuration
+- Buffer sizes, socket options, keep-alive and connection limits, timer granularity and poll intervals
+- HTTP/2 and QUIC parameters, the TLS provider and its settings, cipher order included
+- GC and memory settings, as long as the collector runs: no collector that never collects (Epsilon, `GOGC=off`), and no setting that puts collection off past a measured run
+- Production allocators (mimalloc, jemalloc); an allocator written for benchmarking is not configuration
+- The settings of the libraries the Standard implementation uses: a compression level, a database driver's pool and options, a template engine's caching
+
+## What is not allowed
+
+- **Anything in the endpoints' code that Standard does not allow**: another JSON library, a zero-copy document, a serializer, emitter, parser or codec written for the entry, compression by hand, a static file handler or cache of the entry's own, batching or framing of the entry's own, bypassing the framework's router or its request and response APIs.
+- **Pre-computed response bodies and response caching**: as for [every entry](/docs/add-framework/implementation-rules/all-entries/#compute-every-response). Upstream data is cached only where a profile calls for it: the cache-aside reads of Production Stack. Its JWT verification is never cached, and the database profiles query the database on every request.
 
 ## When to choose Tuned
 
-If your submission uses any setting or optimization that a typical production team would not use, set `mode` to tuned. If in doubt, start with standard and switch to tuned only once you add non-standard optimizations.
+When the entry needs configuration, a build option or a version that Standard does not allow. Its code stays the code a standard entry would have.

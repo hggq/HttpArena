@@ -14,6 +14,8 @@ public static class Project
         //
         //   GET    /, docs/, frameworks/, badge/, ...         the site, as published last
         //   GET    logs/{profile}/{conns}/{name}.log          302 to the run's log in the repository
+        //   POST   mcp                                        the rules, for agents reviewing a pull request
+        //                                                     (Model Context Protocol, read only)
         //
         //   GET    api/frameworks                             every entry, as site/data/frameworks.json
         //   GET    api/results                                every entry's results, by slug
@@ -33,7 +35,8 @@ public static class Project
         //
         // The files: Store.cs keeps the records and Site.cs the site, Api.cs answers api/ and
         // Logs.cs logs/, TierVotes.cs the votes on the entries' tiers within it, with the limits of
-        // Limits.cs; resources/migrations/ makes the tables; docs/ and tests/ say why and how.
+        // Limits.cs, and Review.cs answers mcp from the site's rules.json; resources/migrations/
+        // makes the tables; docs/ and tests/ say why and how.
 
         // every version reads the same database, so each brings it up to the schema it
         // expects first; Evolve applies what is new in resources/migrations/, once each
@@ -55,6 +58,7 @@ public static class Project
         return Layout.Create()
                      .Add("api", Api.Create(store, site, new TierVotes(new Limits())))
                      .Add("logs", Logs.Serve())
+                     .Add("mcp", Review.Create(site))
                      .Add(site.Serve());
     }
 }

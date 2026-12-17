@@ -15,7 +15,7 @@ Subscribe with the `tls_check` field in `meta.json`. It is a capability the entr
 
 ## A listener of its own, on :9000
 
-The section needs **a second TLS listener on port 9000**, reading its certificate and key from **`/certs-tls`**. That directory is mounted for this entry alone and seeded from the usual pair.
+The section needs **a second TLS listener on port 9000**, reading its certificate and key from **`/certs-tls`**. That directory is mounted for this entry alone and seeded from the usual pair. The listener is the same server and TLS stack as port 8081; only the certificate directory differs, and the reload the rotation check needs.
 
 This is not incidental. The section replaces certificates underneath a running server, and doing that to the shared `/certs` would move the ground under `json-tls`, `static-tls` and every h2 profile in the same validation run. A dedicated port and a private directory keep it from touching anything else, and `/certs` is never written to.
 

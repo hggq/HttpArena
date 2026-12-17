@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "WebSocket Echo Benchmark: Implementation Guide"
 description: "Endpoint contract, request and response shapes, and the anti-cheat constraints a framework must satisfy for the WebSocket echo benchmark."
 ---
-{{< type-rules standard="Must use the framework standard WebSocket API with default buffer sizes." tuned="May optimize WebSocket frame handling, buffer sizes, and use custom frame parsers." engine="No specific rules. Ranked separately from frameworks." >}}
+{{< type-rules standard="Must use the framework standard WebSocket API with default buffer sizes. Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply." tuned="The implementation is Standard's: the framework's WebSocket API. May tune buffer sizes and the framework's WebSocket settings. Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply." engine="Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply. Otherwise no specific rules. Ranked separately from frameworks." >}}
 
 
 Measures WebSocket echo throughput. Each connection upgrades via HTTP/1.1, then sends text messages and receives echoes. Each echo counts as one completed response.

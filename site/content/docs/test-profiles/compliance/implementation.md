@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "Compliance: The /spec Route Contract"
 description: "The /spec contract: GET, HEAD, OPTIONS and POST on one route plus a header echo, served on every HTTP/1.1 and HTTP/2 listener the entry runs."
 ---
-{{< type-rules standard="Through the framework's normal routing, request body and header APIs, on the same listeners, parser and middleware as the benchmarked routes." tuned="Same as standard. Nothing on this route is measured, so there is nothing to tune." engine="Same contract. The route has to sit behind the same parser as the benchmarked routes: validating more strictly on /spec than on /baseline11 would score compliance for code the benchmark never runs." infrastructure="A proxy may answer /spec itself or pass it through to an origin. Either way the contract holds at the listener the suites connect to." >}}
+{{< type-rules standard="Through the framework's normal routing, request body and header APIs, on the same listeners, parser and middleware as the benchmarked routes." tuned="Through the framework's normal routing, request body and header APIs, on the same listeners, parser and middleware as the benchmarked routes. Nothing on this route is measured, so there is nothing to tune." engine="The route answers the contract below, behind the same parser as the benchmarked routes: validating more strictly on /spec than on /baseline11 would score compliance for code the benchmark never runs." infrastructure="The module that answers `/baseline11` answers `/spec` too, behind the same parser: no origin behind the proxy answers it." >}}
 
 One route, needed by the `h1` and `h2` suites in the `spec` list of `meta.json`, on every listener those suites use:
 
@@ -71,7 +71,7 @@ The probe's normalization tests send a malformed header name - `Content_Length`,
 
 ## Everything goes through the normal pipeline
 
-`/spec` has to be served by the same listener, parser and middleware as the benchmarked routes. Nothing on it is measured, so there is nothing to optimise - but a parser that is strict on `/spec` and lenient on `/baseline11` would earn a compliance score for code the benchmark never runs. The compliance run will also send the probe's route-independent tests (malformed request lines, header syntax) to `/baseline11` and flag an entry whose verdicts differ between the two routes.
+`/spec` has to be served by the same listener, parser and middleware as the benchmarked routes. Nothing on it is measured, so there is nothing to optimise - but a parser that is strict on `/spec` and lenient on `/baseline11` would earn a compliance score for code the benchmark never runs. Nothing in the run compares the two routes, so a review checks it: a parser or middleware that treats `/spec` differently from the benchmarked routes is a violation.
 
 ## What does not need /spec
 

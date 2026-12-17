@@ -134,3 +134,26 @@ votes. Nobody signs in, and nothing about a voter is kept:
   opens and after each vote - no polling - and keeps what this browser voted beside its token
   (`ha-tier-votes`) to show it again. It calls an entry one "most would move" only from 3 votes
   up, a majority of them for another tier.
+
+## The review rules are the docs, read from the site
+
+`mcp` serves the rules to agents reviewing a pull request, through GenHTTP's Mcp module
+(`Review.cs`). It holds no rule of its own. `scripts/gen_leaderboard_data.py` writes `rules.json`
+into the site from the Knowledge Base: each page that says `rules: <scope>` in its front matter,
+cut at its `##` headings with each section one rule, named `<page>#<heading id>` after the anchor
+it has on the site; every profile's type-rules box, Implementation Guidelines and Validation page;
+`add-framework/reviewing/`, the procedure; and the fields `meta.json` may hold. A rule therefore
+changes in the docs, in a pull request to the repository, and reaches agents with the next publish
+of the site, like any page: no version of this lambda is saved for it. What an agent applies is
+what an author reads.
+
+`rules.json` is read once per publish that changes it. The parsed book is kept with the SHA-256 of
+the file it was read from, and read again when a call finds the site holding other content at that
+path; the file is about 330 KB.
+The tools answer in Markdown: the rules as the docs state them, each under its id and its link, so
+a finding can cite it. `entry_rules` reads an entry's `meta.json` leniently, turns whatever is
+wrong with the file into a finding instead of an error, and picks the pages by scope: `all` binds
+every entry, `framework` the three tiers, `standard` and `tuned` a framework of that mode (a
+framework without a valid mode is read as standard, as the board reads it), `engine` and
+`infrastructure` their own type. Every tool only reads, so there is nothing to sign in for.
+

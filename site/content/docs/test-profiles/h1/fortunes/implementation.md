@@ -3,13 +3,13 @@ title: Implementation Guidelines
 seo_title: "Fortunes Template Rendering Benchmark: Implementation Guide"
 description: "Endpoint contract, request and response shapes, and the anti-cheat constraints a framework must satisfy for the Fortunes template rendering benchmark."
 ---
-{{< type-rules standard="Must render the response with a real template engine - one with a documented templating syntax, variable interpolation, control flow (loop/if), and HTML auto-escaping by default. Examples: Razor / Razor Pages / Razor Components, Jinja2, ERB, Twig, Blade, html/template, Thymeleaf, Freemarker, Handlebars, Pug, Liquid, Tera, Askama, Maud, templ. The template must be a separate artifact (file, embedded resource, or compile-time component) - not inline string concatenation in the handler. No pre-rendered or cached response bodies; the template must execute per request." tuned="May use any rendering strategy, including hand-rolled string concatenation, custom HTML emitters, StringBuilder / Buffer-based builders, byte-slice writers, or compile-time templating with framework-specific source generators. The handler must still query the database, append the runtime-injected row in memory, sort, and HTML-escape user content per request - pre-rendered response bodies and bypass-the-engine response caches are not allowed on either type. The runtime row's text is fixed, but the page still must be rendered per request because validation reads the body byte-for-byte." engine="No specific rules. Engines without an HTTP application layer typically don't subscribe to this profile." >}}
+{{< type-rules standard="Must render the response with a template engine - the framework's own, or else a published engine for the language - with a documented templating syntax, variable interpolation, control flow (loop/if), and HTML auto-escaping by default. Examples: Razor / Razor Pages / Razor Components, Jinja2, ERB, Twig, Blade, html/template, Thymeleaf, Freemarker, Handlebars, Pug, Liquid, Tera, Askama, Maud, templ. Only where no published engine works with the framework may the entry write its own, and it has to meet the same bar. The template is a separate artifact (file, embedded resource, or compile-time component), not strings put together in the handler, and it loops over the rows and escapes each message itself: no HTML built in code and passed in raw. Every request runs the query, appends the runtime row, sorts and renders: no cached rows, fragments or pages. The entry only reads the database." tuned="The implementation is Standard's: the template engine renders the page from the rows on every request, with no cached rows, fragments or pages, and the database only read. May tune the engine's configuration - template caching or precompilation it offers - the driver's pools and options, and the framework's settings." engine="The rendering is free. Every request still runs the query, appends the runtime row, sorts and HTML-escapes user content, with no cached rows, rendered fragments or pages, and the entry only reads the database." >}}
 
 The Fortunes profile measures template-engine throughput on a realistic page-rendering pipeline: query 200 rows from Postgres, append a runtime row in memory, sort, and render an HTML page via the framework's chosen template engine.
 
 **Diverges from TechEmpower Fortunes (12-row spec) by design.** With only 12 rows the per-request render time is dwarfed by the PG round-trip, so the profile ends up measuring the database driver more than the template engine. Bumping the seed to 200 rows scales render cost linearly while leaving query cost effectively constant (still one round-trip, still single-page table read), shifting the bottleneck from PG-throughput to framework-CPU - which is what the profile name actually claims to measure.
 
-**Scored on the Database board**, next to Async Database. The render path counts here - the query, the template engine and the escape-aware HTML (Razor vs Jinja2 vs ERB vs Askama, etc.). Frameworks without a template engine should leave it out of `meta.json.tests`.
+**Scored on the Database board**, next to Async Database. The render path counts here - the query, the template engine and the escape-aware HTML (Razor vs Jinja2 vs ERB vs Askama, etc.). A framework entry that runs Async Database runs Fortunes too: both count on the Database board.
 
 **Connections:** 1,024
 
@@ -88,7 +88,7 @@ Validation does not enforce byte-for-byte equality - it checks features (Content
 
 ## Standard vs Tuned
 
-**Standard** entries should look like idiomatic templated HTML in the framework - a `.cshtml` Razor page, a Jinja2 template loaded via `flask.render_template`, an ERB view in Sinatra, a `templ` component in Go, etc. The template lives in its own file and is composed (or compiled) by the engine. Auto-escaping is on; user content goes through `@variable` / `{{ variable }}` syntax that escapes by default.
+**Standard** entries should look like idiomatic templated HTML in the framework - a `.cshtml` Razor page, a Jinja2 template loaded via `flask.render_template`, an ERB view in Sinatra, a `templ` component in Go, etc. The template lives in its own file and is composed (or compiled) by the engine. Auto-escaping is on; user content goes through `@variable` / `{{ variable }}` syntax that escapes by default. A framework without a template engine uses a published one for its language; an entry writes its own only where none works with the framework.
 
 **Tuned** entries are free to skip the engine entirely - emit HTML via `StringBuilder.Append`, `bytes.Buffer.WriteString`, manual `<<` concatenation, custom byte-slice writers. This mirrors what many TechEmpower Fortunes entries do to chase peak throughput. The handler must still:
 - Query the DB per request (no pre-rendered response cache).
@@ -97,9 +97,9 @@ Validation does not enforce byte-for-byte equality - it checks features (Content
 
 The Standard/Tuned distinction is recorded in `meta.json.mode` and shown on the leaderboard so users can compare "what the framework's template engine does" against "what the framework's hand-tuned hot path does."
 
-## Why this profile is unscored
+## Why it is ranked on the Database board
 
-Template engine choice dominates the result far more than HTTP-stack quality. A framework using a compile-time engine like Razor source-gen, Askama, Maud, or `templ` will look 5–10× faster than the same framework using a runtime-parsed engine like Jinja2 or ERB. That gap is real and worth showing - but rolling it into the composite would let template-engine choice swamp legitimate framework comparisons on baseline / JSON / async-db. So Fortunes is published, comparable, and visible on the leaderboard, but does not contribute to the composite score.
+Template engine choice dominates the result far more than HTTP-stack quality. A framework using a compile-time engine like Razor source-gen, Askama, Maud, or `templ` will look 5–10× faster than the same framework using a runtime-parsed engine like Jinja2 or ERB. That gap is real and worth showing - but rolling it into the HTTP/1.1 composite would let template-engine choice swamp the comparisons of HTTP paths. So Fortunes counts on the Database board, beside Async Database, and not in the HTTP/1.1 composite.
 
 ## Why 200 rows instead of TE's 12
 

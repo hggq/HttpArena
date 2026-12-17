@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "Short-lived WebSocket Connection Benchmark: Implementation Guide"
 description: "Endpoint contract and rules for the short-lived WebSocket profile, where each connection is retired after 10 echo messages and re-upgraded."
 ---
-{{< type-rules standard="Must use the framework standard WebSocket API with default buffer sizes. The upgrade handshake must be handled by the framework's own WebSocket support - pre-computing or caching the 101 response across connections is not allowed." tuned="May optimize the upgrade path, frame handling and buffer sizes, including custom handshake parsing, as long as every connection performs a real handshake." engine="No specific rules. Ranked separately from frameworks." >}}
+{{< type-rules standard="Must use the framework standard WebSocket API with default buffer sizes. The upgrade handshake must be handled by the framework's own WebSocket support. `Sec-WebSocket-Accept` is computed from each request's own key: no cache of accept values or of 101 responses. Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply." tuned="The implementation is Standard's: the framework's own WebSocket support handles every upgrade, `Sec-WebSocket-Accept` computed from each request's own key, with no cache of accept values or of 101 responses. May tune buffer sizes and the framework's WebSocket settings. Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply." engine="Every connection performs a real handshake. `Sec-WebSocket-Accept` is computed from each request's own key: no cache of accept values or of 101 responses. Each message is echoed as one frame with the opcode and payload it arrived with, and the server sends no other frames but Pongs to Pings and the close reply. Otherwise no specific rules. Ranked separately from frameworks." >}}
 
 
 The endpoint is exactly the one used by [Echo](../echo/implementation/): `/ws` on port 8080, echoing each text frame back unchanged. The difference is entirely in the client: the load generator sends 10 messages per connection, then closes it and opens a replacement.
@@ -49,7 +49,7 @@ Connection: Upgrade
 Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
 ```
 
-`Sec-WebSocket-Accept` must be computed per connection from the client's `Sec-WebSocket-Key` as defined in [RFC 6455](https://datatracker.ietf.org/doc/html/rfc6455#section-4.2.2). Because this profile establishes a new connection every 10 messages, a server that returns a fixed, precomputed accept value would fail the handshake for every connection after the first.
+`Sec-WebSocket-Accept` must be computed per connection from the client's `Sec-WebSocket-Key` as defined in [RFC 6455](https://datatracker.ietf.org/doc/html/rfc6455#section-4.2.2). The load generator sends the same `Sec-WebSocket-Key` on every connection and does not check the accept value it gets back, so the run cannot catch a kept one: the rules forbid it, and review checks it.
 
 ## Notes
 

@@ -3,12 +3,12 @@ title: Implementation Guidelines
 seo_title: "Async Database Benchmark (Postgres): Implementation Guide"
 description: "Endpoint contract, request and response shapes, and the anti-cheat constraints a framework must satisfy for the async Postgres benchmark."
 ---
-{{< type-rules standard="Must use an async PostgreSQL driver with standard connection pooling. Size the pool from `DATABASE_MAX_CONN` (currently 256), not from CPU count." tuned="May use custom pool sizes, prepared statement caching, or driver-specific optimizations beyond defaults." engine="No specific rules." >}}
+{{< type-rules standard="Must use an established async PostgreSQL driver with raw SQL and standard connection pooling: no ORM. Every request runs the contract's query against Postgres and builds the JSON from the rows it returns: no copy of the table, no cached rows or results, no query shared between requests, no JSON built by Postgres. Preparing the query once per connection is fine. The entry only reads the database. Its pools together open at most `DATABASE_MAX_CONN` connections (currently 256), sized from that variable rather than from the CPU count. The empty fallback is for a database that cannot be reached: a request that finds every pooled connection busy waits for one." tuned="The implementation is Standard's: an established async driver, raw SQL, every request's own query against Postgres, the JSON built from its rows, the database only read. May tune the pools within `DATABASE_MAX_CONN` and the driver's options - prepared-statement caching, pipelining where the driver offers it as a setting. The empty fallback is only for a database that cannot be reached." engine="How the driver and pool are built is free. Every request still runs its own query against Postgres and builds the JSON from the rows, the entry only reads the database, its connections stay within `DATABASE_MAX_CONN`, and the empty fallback is only for a database that cannot be reached." >}}
 
 
 The Async Database profile measures how efficiently a framework handles concurrent database queries over a network connection - exercising async I/O scheduling, connection pooling, and async Postgres driver efficiency.
 
-**This test is for framework entries** - engine and infrastructure entries (raw-socket servers, nginx, h2o, etc.) are not expected to subscribe.
+**Framework and engine entries** are scored on it, on the Database board; infrastructure entries (nginx, h2o and the like) are not scored on it.
 
 > **Scored on the Database board only.** The database and its driver dominate the result far
 > more than the framework does, so the number mostly reports which Postgres driver a language
@@ -108,7 +108,7 @@ The benchmark runner provides these environment variables to your container:
 
 ## Implementation notes
 
-- **Async driver required** - use your language's async Postgres driver (e.g., `asyncpg` for Python, `tokio-postgres` for Rust, `pg` for Node.js, `r2d2`/`deadpool` for connection pools)
+- **Async driver required** - use your language's async Postgres driver (e.g., `asyncpg` for Python, `tokio-postgres` for Rust, `pg` for Node.js, `deadpool` for connection pools)
 - **Connection pool** - initialize a pool at startup. Size it from `DATABASE_MAX_CONN` (currently 256). Going higher than that will cause Postgres to reject connections under load
 - **Prepared statements** - prepare the query once per connection, reuse across requests
 - **Default parameters** - all three query parameters are integers. If `min` or `max` is missing, default to `10` and `50`. If `limit` is missing, default to `50`. Clamp `limit` to the range 1–50
@@ -121,7 +121,7 @@ The benchmark runner provides these environment variables to your container:
 
 The benchmark runner starts Postgres and waits for the seed data to be fully loaded before starting your framework container. By the time your server starts, Postgres is ready and accepting connections.
 
-**Recommended: lazy initialization with retry.** As a safety net, handle the case where the initial connection fails gracefully. Do not crash the server - return the empty fallback response and retry on the next request.
+**Recommended: lazy initialization with retry.** As a safety net, handle the case where the initial connection fails gracefully. Do not crash the server - return the empty fallback response and retry on the next request. The fallback is only for a database that cannot be reached: a request that finds every pooled connection busy waits for one, and never answers the fallback instead.
 
 ```
 # Pseudocode

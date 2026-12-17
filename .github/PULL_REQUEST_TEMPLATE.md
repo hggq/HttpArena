@@ -4,6 +4,10 @@
 
 ---
 
+**Rules**: entries are reviewed against the [implementation rules](https://http-arena.com/docs/add-framework/implementation-rules/) and each subscribed profile's rules; [Reviewing an Entry](https://http-arena.com/docs/add-framework/reviewing/) lists the checks. Agents read the same rules at `https://http-arena.com/mcp`.
+
+---
+
 **PR Commands** — comment on this PR; the run joins the [benchmark queue](https://http-arena-queue.genhttp.run/) at once, and a reply says when it should start. Every run saves its results: they are committed to this PR and reach the leaderboard when it merges.
 
 | Command | Description |

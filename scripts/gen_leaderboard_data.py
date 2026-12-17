@@ -2130,6 +2130,226 @@ def write_llms_txt(tree, content, families, fw_lang, current, round_name, profil
     return (GEN / "llms.txt").stat().st_size, (GEN / "llms-full.txt").stat().st_size
 
 
+# ── the rulebook: /rules.json, what http-arena.com/mcp hands agents reviewing a PR ──
+#
+# The rules are the Knowledge Base, not a copy of it. A page that states rules says whom they
+# bind in its front matter, `rules: <scope>`. Each `##` section of such a page is one rule,
+# named <page>#<the heading's id on the site>, so a review can cite it by a link that opens
+# on it. Every profile's type-rules box, Implementation Guidelines and Validation page go
+# beside them, and add-framework/reviewing/ is the procedure. site/lambda/Review.cs serves
+# the published file to agents; nothing in it is written anywhere else.
+
+RULE_SCOPES = ("all", "framework", "standard", "tuned", "engine", "infrastructure")
+RULE_REVIEW = "add-framework/reviewing"
+RULE_META = "add-framework/meta-json"
+RULE_SPEC = "test-profiles/compliance/implementation"
+TYPE_RULE_LABELS = (("standard", "Standard"), ("tuned", "Tuned"), ("engine", "Engine"),
+                    ("infrastructure", "Infrastructure"))
+# the suites `spec` in meta.json may list, as test-profiles/compliance/ names them
+SPEC_SUITES = ("h1", "h2", "h3", "ws")
+
+
+def _front(md_path, key):
+    """One value of a docs page's front matter, "" where it has none."""
+    text = md_path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    for line in text[3:end if end != -1 else None].splitlines():
+        if line.strip().startswith(key + ":"):
+            return line.split(":", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def _agent_md(body, curdir, selfid, ids):
+    """A page's markdown as an agent reads it: the shortcodes written out, every link absolute."""
+    global _SELF, _IDS
+    _SELF, _IDS = selfid, ids
+
+    def typerules(m):
+        a = _attrs(m.group(1))
+        return "\n\n".join("**%s:** %s" % (label, a[k]) for k, label in TYPE_RULE_LABELS if a.get(k))
+
+    def tabs(m):
+        items = [s.strip() for s in _attrs(m.group(1)).get("items", "").split(",") if s.strip()]
+        conts = re.findall(r"\{\{<\s*tab\s*>\}\}(.*?)\{\{<\s*/tab\s*>\}\}", m.group(2), flags=re.S)
+        return "\n\n".join("**%s:**\n\n%s" % (items[i] if i < len(items) else "Tab %d" % (i + 1),
+                                               c.strip()) for i, c in enumerate(conts))
+
+    def cards(m):
+        return "\n".join("- [%s](%s): %s" % (a.get("title", ""), a.get("link", ""), a.get("subtitle", ""))
+                         for a in map(_attrs, re.findall(r"\{\{<\s*card\s+(.*?)\s*>\}\}", m.group(1),
+                                                         flags=re.S)))
+
+    def link(m):
+        label, href = m.group(m.lastindex - 1), m.group(m.lastindex)
+        kind, target, anchor = _resolve(href, curdir, ids)
+        if kind == "doc":
+            url = SITE + _doc_url(target) + ("#" + anchor if anchor else "")
+        elif kind == "anchor":
+            url = SITE + _doc_url(selfid) + "#" + anchor
+        else:
+            url = SITE + target if target.startswith("/") else target
+        return "[%s](%s)" % (label, url)
+
+    body = re.sub(r"\{\{<\s*type-rules\s+(.*?)\s*>\}\}", typerules, body, flags=re.S)
+    body = re.sub(r"\{\{<\s*tabs\s+(.*?)\s*>\}\}(.*?)\{\{<\s*/tabs\s*>\}\}", tabs, body, flags=re.S)
+    body = re.sub(r"\{\{<\s*cards\s*>\}\}(.*?)\{\{<\s*/cards\s*>\}\}", cards, body, flags=re.S)
+    body = re.sub(r"\{\{[<%].*?[>%]\}\}", "", body, flags=re.S)
+    # links last, and outside code, which shows what it shows: a fenced block is skipped whole, and
+    # one pass takes either an inline code span, left as it is, or a link, whose label may hold code
+    inline = re.compile(r"(``.+?``|`[^`\n]*`)|(?<!!)\[((?:[^\]`]|`[^`\n]*`)+)\]\(([^)\s]+)\)")
+    parts = re.split(r"(^```.*?^```[ \t]*$)", body, flags=re.S | re.M)
+    for i in range(0, len(parts), 2):
+        parts[i] = inline.sub(lambda m: m.group(1) or link(m), parts[i])
+    return re.sub(r"\n{3,}", "\n\n", "".join(parts)).strip()
+
+
+def _rule_sections(key, title, md, url):
+    """A rule page cut at its `##` headings, each one rule; the text above the first is the page's own."""
+    out, head, buf, fence = [], None, [], False
+
+    def flush():
+        text = "\n".join(buf).strip()
+        if head is None:
+            if text:
+                out.append({"id": key, "title": title, "url": url, "markdown": text})
+        else:
+            anchor = _slug(head)
+            out.append({"id": key + "#" + anchor, "title": head, "url": url + "#" + anchor,
+                        "markdown": "## " + head + "\n\n" + text})
+
+    for line in md.split("\n"):
+        if line.startswith("```"):
+            fence = not fence
+        if not fence and line.startswith("## "):
+            flush()
+            head, buf = line[3:].strip(), []
+            continue
+        buf.append(line)
+    flush()
+    return out
+
+
+def build_rulebook():
+    """The rulebook as one document: the rule pages, every profile's rules, contract and
+    validation, the review procedure, and what meta.json may hold."""
+    pages = []
+    for p in DOCS.rglob("*.md"):
+        rel = p.relative_to(DOCS)
+        cur = "" if rel.parent.as_posix() == "." else rel.parent.as_posix()
+        pages.append((p, cur if p.name == "_index.md" else rel.with_suffix("").as_posix(), cur))
+    ids = {did for _, did, _ in pages}
+    source = {did: (p, cur) for p, did, cur in pages}
+
+    def md(did, text=None):
+        p, cur = source[did]
+        return _agent_md(_strip_frontmatter(p.read_text(encoding="utf-8")) if text is None else text, cur, did, ids)
+
+    def boxed(did):
+        """A profile page's type-rules box, each rule with its links made absolute, and the page without
+        the box: the tools print the rules on their own, so the contract does not repeat them."""
+        raw = _strip_frontmatter(source[did][0].read_text(encoding="utf-8"))
+        box = re.search(r"\{\{<\s*type-rules\s+(.*?)\s*>\}\}", raw, flags=re.S)
+        if not box:
+            return {}, md(did, raw)
+        rules = {k: md(did, v) for k, v in _attrs(box.group(1)).items() if k in dict(TYPE_RULE_LABELS) and v.strip()}
+        return rules, md(did, raw[:box.start()] + raw[box.end():])
+
+    rule_pages, keys = [], set()
+    # by whom they bind, widest first, and the implementation rules ahead of the pages beside them
+    def order(t):
+        scope = _front(t[0], "rules")
+        return (RULE_SCOPES.index(scope) if scope in RULE_SCOPES else -1,
+                "implementation-rules" not in t[1], t[1])
+
+    for p, did, _cur in sorted(pages, key=order):
+        scope = _front(p, "rules")
+        if not scope:
+            continue
+        if scope not in RULE_SCOPES:
+            raise SystemExit(f"{p.relative_to(ROOT)}: rules: {scope!r} is none of {', '.join(RULE_SCOPES)}")
+        key = did.rsplit("/", 1)[-1]
+        if key in keys:
+            raise SystemExit(f"{p.relative_to(ROOT)}: a second rule page named {key!r}")
+        keys.add(key)
+        title, _ = _frontmatter(p)
+        url = SITE + _doc_url(did)
+        # `rules_profiles: a b` binds the page only on those profiles; `rules_index: true` marks a page
+        # of reference that entry_rules lists rather than prints
+        bound = _front(p, "rules_profiles").split()
+        unknown = [pid for pid in bound if pid not in PROFILE_DOC]
+        if unknown:
+            raise SystemExit(f"{p.relative_to(ROOT)}: rules_profiles names no profile: {', '.join(unknown)}")
+        rule_pages.append({"key": key, "title": title, "scope": scope, "url": url, "profiles": bound,
+                           "index": _front(p, "rules_index") == "true",
+                           "rules": _rule_sections(key, title, md(did), url)})
+
+    profiles = []
+    for cat, rows in CATALOG:
+        for pid, label, blurb, _explorer, _scored, s, es, is_ in rows:
+            did = PROFILE_DOC[pid]
+            vdid = did.rsplit("/", 1)[0] + "/validation"
+            rules, contract = boxed(did)
+            profiles.append({
+                "id": pid, "label": label, "blurb": blurb, "category": cat,
+                "family": FAMILY_OF_CAT.get(cat, "h1"),
+                "familyLabel": SCOPE_NAME.get(FAMILY_OF_CAT.get(cat, "h1"), cat),
+                "scored": {"framework": s, "engine": es, "infrastructure": is_},
+                # weight 0 while new: it counts toward no composite, nor toward coverage, yet
+                "new": pid in NEW_TESTS,
+                "url": SITE + _doc_url(did),
+                "rules": rules,
+                "implementation": contract,
+                "validationUrl": SITE + _doc_url(vdid) if vdid in source else "",
+                "validation": md(vdid) if vdid in source else "",
+            })
+
+    # the /spec route the compliance suites run against: no profile of the board, but a contract
+    # every entry keeps whose `spec` lists h1 or h2
+    rules, contract = boxed(RULE_SPEC)
+    vdid = RULE_SPEC.rsplit("/", 1)[0] + "/validation"
+    spec = {"id": "spec", "label": "Compliance (/spec)", "blurb": "The route the protocol-compliance suites run against; nothing on it is measured.",
+            "category": "Compliance", "family": "spec", "familyLabel": "Compliance",
+            "scored": {"framework": False, "engine": False, "infrastructure": False}, "new": False,
+            "url": SITE + _doc_url(RULE_SPEC),
+            "rules": rules,
+            "implementation": contract,
+            "validationUrl": SITE + _doc_url(vdid) if vdid in source else "",
+            "validation": md(vdid) if vdid in source else ""}
+
+    # the keys meta.json may hold: the first column of meta-json.md's table of fields
+    meta_md = source[RULE_META][0].read_text(encoding="utf-8")
+    meta_keys = re.findall(r"^\|\s*`([a-z_]+)`\s*\|", meta_md.split("## Fields", 1)[-1].split("\n## ", 1)[0], flags=re.M)
+
+    review_title, _ = _frontmatter(source[RULE_REVIEW][0])
+    try:
+        commit = _git(["git", "rev-parse", "HEAD"]).strip()
+    except Exception:
+        commit = ""
+    return {
+        "site": SITE,
+        "commit": commit,
+        "review": {"id": RULE_REVIEW.rsplit("/", 1)[-1], "title": review_title,
+                   "url": SITE + _doc_url(RULE_REVIEW), "markdown": md(RULE_REVIEW)},
+        "pages": rule_pages,
+        "profiles": profiles,
+        "spec": spec,
+        "meta": {"types": [*CMP_TYPES, "engine", "infrastructure"], "frameworkTypes": list(CMP_TYPES),
+                 "modes": ["standard", "tuned"], "axes": list(CMP_AXES),
+                 "spec": list(SPEC_SUITES),
+                 "keys": meta_keys, "url": SITE + _doc_url(RULE_META)},
+    }
+
+
+def write_rulebook():
+    book = build_rulebook()
+    GEN.mkdir(parents=True, exist_ok=True)
+    out = GEN / "rules.json"
+    out.write_text(json.dumps(book, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return sum(len(p["rules"]) for p in book["pages"]), len(book["profiles"]), out.stat().st_size
+
+
 def _static_table(heads, rows, fw_lang, note):
     """One view's ranking as a plain table, for the HTML. heads are the columns after the
     language; rows are (rank, entry, figures), each figure (text, css class). The first
@@ -4886,6 +5106,7 @@ def main():
     llms_bytes, llms_full_bytes = write_llms_txt(docs_tree, docs_content, families,
                                                  fw_lang, current, round_name, profiles,
                                                  fw_entries, compare_pages)
+    n_rules, n_rule_profiles, rules_bytes = write_rulebook()
 
     n_rows = sum(len(v) for v in results.values())
     print(f"wrote {OUT.relative_to(ROOT)} - {len(profiles)} profiles, "
@@ -4908,6 +5129,8 @@ def main():
     print(f"wrote {(GEN / 'llms.txt').relative_to(ROOT)} - {llms_bytes // 1024} KB, "
           f"llms-full.txt {llms_full_bytes // 1024} KB")
     print(f"wrote {VIEW_OUT.relative_to(ROOT)}/ - {n_views} board views")
+    print(f"wrote {(GEN / 'rules.json').relative_to(ROOT)} - {n_rules} rules, "
+          f"{n_rule_profiles} profiles, {rules_bytes // 1024} KB")
     print(f"wrote {n_cards + n_fw_cards + n_cmp_cards + (n_views if n_cards else 0)} og:image cards"
           if n_cards else "no og:image cards (Pillow missing)")
 

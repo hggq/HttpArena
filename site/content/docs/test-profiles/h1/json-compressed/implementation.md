@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "Compressed JSON Benchmark (gzip and Brotli): Implementation Guide"
 description: "Endpoint contract, request and response shapes, and the anti-cheat constraints a framework must satisfy for the compressed JSON benchmark."
 ---
-{{< type-rules standard="Must use the framework standard JSON serialization and the framework or engine's built-in response compression (middleware, filter, or equivalent). No pre-compressed caches, no bypassing the response pipeline." tuned="May use alternative JSON libraries, tuned compression libraries, and framework-specific optimizations as long as the output is valid gzip or brotli. The JSON body must still be serialized and compressed per request - pre-computed / pre-serialized / pre-compressed response caches are not allowed on either type; they defeat the serialization and compression workload the profile exists to measure." engine="No specific rules." >}}
+{{< type-rules standard="Must use the framework standard JSON serialization and the framework or engine's built-in response compression (middleware, filter, or equivalent). No pre-compressed caches, no bypassing the response pipeline." tuned="The implementation is Standard's: the framework's standard JSON serializer and its built-in response compression, every response serialized and compressed on the request it answers. May tune the compression's configuration - its level, its window, the zlib or brotli build it links - and the framework's settings." engine="Every request serializes its body from the dataset's values: no response, body or item is kept serialized between requests, whole or in part. Every response is compressed on the request it answers. Otherwise free." >}}
 
 The JSON Compressed profile is the same workload as [JSON TLS](../json-tls/implementation/), minus the TLS, with one difference: the client sends `Accept-Encoding: gzip, br` and the server must return a compressed response with a matching `Content-Encoding` header.
 
@@ -68,6 +68,7 @@ Decompressed body:
 | Counts × multipliers | (25,4), (40,8), (50,6) (round-robin) |
 | Connections | 4096, 16384 |
 | Pipeline | 1 |
+| Requests per connection | 25, then the connection closes and a new one opens |
 | Duration | 5s |
 | Runs | 3 (best taken) |
 | Request headers | `Accept-Encoding: gzip, br` |

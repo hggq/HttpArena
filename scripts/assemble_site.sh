@@ -36,6 +36,7 @@ cp -r generated/sponsors "$out/sponsors"                                    # th
 cp -r generated/tiers "$out/tiers"                                          # every framework entry by tier at /tiers/, voted on through the lambda's api/votes
 cp generated/data.json "$out/data.json"                                     # every result as plain JSON: what the Dataset structured data points at
 cp generated/llms.txt generated/llms-full.txt "$out/"                       # the ranking and the Knowledge Base as text, for readers that never run JS
+cp generated/rules.json "$out/rules.json"                                   # the rules as the Knowledge Base states them, by page and profile: what /mcp answers agents reviewing a PR with
 cp -r generated/board "$out/board"                                          # the board again at /board/<view>/, with that view's ranking pre-rendered and its social card
 cp generated/board.js "$out/board.js"                                       # the board's script, which all of those pages share
 if [ -f generated/og.png ]; then cp generated/og.png "$out/og.png"; fi      # social card for the board; the other pages' ride along in their folders

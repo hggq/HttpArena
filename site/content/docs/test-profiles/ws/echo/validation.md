@@ -12,7 +12,7 @@ Sends an HTTP/1.1 WebSocket upgrade request to `/ws` with a random `Sec-WebSocke
 
 ## Sec-WebSocket-Accept header
 
-Verifies the server returns a correct `Sec-WebSocket-Accept` value, computed as `Base64(SHA-1(key + "258EAFA5-E914-47DA-95CA-5BAB11DC85B6"))` per RFC 6455.
+Verifies the server returns a correct `Sec-WebSocket-Accept` value, computed as `Base64(SHA-1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))` per RFC 6455.
 
 ## Text echo
 

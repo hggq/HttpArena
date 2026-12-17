@@ -3,7 +3,7 @@ title: Implementation Guidelines
 seo_title: "Async Delay Benchmark: Implementation Guide"
 description: "Endpoint contract, response shape, and the anti-cheat constraints a framework must satisfy for the async delay benchmark."
 ---
-{{< type-rules standard="Bind `/delay/{ms}` with the framework's own router and wait with the framework's own idiomatic mechanism. Blocking the request's thread for the duration is permitted - it is a legitimate implementation and the profile exists to price it - but you may not answer before the delay has elapsed, and the delay must be read from the path on every request." tuned="May use a custom timer wheel, a dedicated timer thread, coarser timer granularity, or batched expiry, so long as no response leaves before its own delay has elapsed." engine="Must derive the wait from the request path with a real timer. A fixed configured interval, a static delay directive, or anything that answers without reading `{ms}` is not an implementation of this profile." >}}
+{{< type-rules standard="Bind `/delay/{ms}` with the framework's own router and wait with the framework's own idiomatic mechanism. Blocking the request's thread for the duration is permitted - it is a legitimate implementation and the profile exists to price it. The delay is read from the path on every request and handed to the timer unchanged, and no response leaves before its own delay has elapsed, counted from when the handler has the request." tuned="The implementation is Standard's: the framework's router and its own wait, the delay read from the path and handed to the timer unchanged. May tune the framework's timer configuration - its granularity, batching or thread - as long as deadlines round up: no response leaves before its own delay has elapsed, counted from when the handler has the request." engine="Must derive the wait from the request path with a real timer, and no response leaves before its own delay has elapsed, counted from when the handler has the request. A fixed configured interval, a static delay directive, or anything that answers without reading `{ms}` is not an implementation of this profile." >}}
 
 
 The Async Delay profile measures what a framework does with a request it cannot answer yet.
@@ -72,7 +72,7 @@ A connection cannot have more than one request in flight, and each request occup
 max rps = connections / mean(delay)
 ```
 
-At 10 ms and 32,000 connections that is **3.20M rps**. The best entry measured so far is 2.39M, so there is headroom, but not a great deal of it: an entry closing on 3.20M is running out of profile rather than running out of capacity, and the number should be read with that in mind.
+At 10 ms and 32,000 connections that is **3.20M rps**. An entry closing on 3.20M is running out of profile rather than running out of capacity, and the number should be read with that in mind.
 
 It still works as a free correctness check in the other direction. Nothing can exceed the ceiling while honouring the delay, so a result above it is not a fast server, it is a server that did not wait.
 
@@ -98,5 +98,3 @@ Note which way the delay moves that gap. Shortening it frees a blocked thread so
 ## Scoring
 
 This profile is **scored** on requests per second like the other throughput profiles: the leader is worth 1,000 on the composite and everyone else is proportional. It counts for framework entries (flagship, emerging, experimental) and for engines. Infrastructure entries are excluded - a reverse proxy has no application handler to wait in, so the thing being measured does not exist for that tier.
-
-It was reference-only while the delay and connection count were being settled ([#1310](https://github.com/MDA2AV/HttpArena/issues/1310)); the spec has been a flat 10 ms over 32,000 connections since [#1341](https://github.com/MDA2AV/HttpArena/pull/1341), and every published row was measured under it.

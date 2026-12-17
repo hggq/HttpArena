@@ -27,13 +27,24 @@
 - `tiers/` lists every framework entry that has a page, under its tier, with a button per tier.
 - Publishing the same commit twice changes nothing; a row the snapshot drops is removed, with a
   history entry that has no row.
+- `mcp` answers the Model Context Protocol as `http-arena`, with five read-only tools:
+  `review_guide` answers `add-framework/reviewing/`; `entry_rules` takes a `meta.json` and answers
+  the problems in it and every rule that binds the entry - the `all-entries` rules, its type's and
+  mode's, and each subscribed profile's rule for its type or mode, never another mode's; `profile`
+  answers a profile's rules, contract and validation; `rule` answers one rule by id or link, a page
+  by its key, a profile's rules by its id; `search_rules` finds the rules that hold every word of a
+  query. An unknown profile or rule, or a `meta.json` that is not JSON, answers an error that says
+  what there is.
 
 ## Against any address: read only
 
     node tests/smoke.mjs https://http-arena.com/
 
-It only reads, so it is safe against the live lambda. `tests/votes.mjs` votes, so it is for a
-local run only (below).
+It only reads, so it is safe against the live lambda, and so does
+
+    node tests/mcp.mjs https://http-arena.com/
+
+which calls every tool of `mcp`. `tests/votes.mjs` votes, so it is for a local run only (below).
 
 ## Everything, against a local run
 

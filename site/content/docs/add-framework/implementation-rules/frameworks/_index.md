@@ -3,35 +3,44 @@ title: Frameworks
 seo_title: "Framework Entry Rules and Maturity Tiers"
 description: "How framework entries are grouped into the Flagship, Emerging and Experimental tiers, and what each tier requires of a submission."
 weight: 1
+rules: framework
 ---
 
-Framework entries are servers you write application code against. There is exactly one requirement:
+Framework entries are servers applications are written against that do the application's HTTP work for it. Two things make one, and two conditions follow:
 
-> **The entry must implement HTTP itself** - parse the request line, headers and body, frame the response, and handle keep-alive, chunked bodies and fragmented reads correctly. It must pass the validation suite on its own, not by leaning on something in front of it.
+> **It implements HTTP itself** - parse the request line, headers and body, frame the response, and handle keep-alive, chunked bodies and fragmented reads correctly. It must pass the validation suite on its own, not by leaning on something in front of it. The application server a framework is deployed on counts as its own - gunicorn and uvicorn for Python frameworks, Puma for Rails - as long as nothing else stands in front of it, apart from the proxy the gateway profiles require.
 
-That is the whole bar. **Routing, middleware, a plugin ecosystem and a template engine are not required.** A runtime's own HTTP server qualifies, and so does a minimal one, as long as applications are genuinely written and deployed on it.
+> **It does the application's HTTP work** - it routes each request to its handler, hands the handler the request already parsed, and frames the response from the status, headers and body the handler gives it rather than from bytes the handler writes. A server that leaves any of the three to the application is an [engine](/docs/add-framework/implementation-rules/engine/), however many applications are written against it, and so is a low-level server library. A runtime's built-in server (`node:http`, `Deno.serve`, `Bun.serve`, Go's `net/http`) is an engine whatever routing it offers.
 
-How much the server does for you is not ignored - it is scored rather than gated. Routing, middleware, whether the request arrives already made - path parameters, query parameters, a body buffered or streamed - and whether the response is built for you are the four [completeness](/docs/scoring/completeness/) axes, and each one the entry leaves to you takes 2.5% off its composite. A thin server and a batteries-included framework compete in the same tier; the difference between them shows up in that factor and in the throughput they buy with it.
+A framework entry also serializes JSON with a JSON library, and runs TLS on an established TLS library (OpenSSL, BoringSSL, rustls, SChannel, JSSE, Go's crypto/tls and the like): the library does the handshake, and the records are protected by the library or by the kernel (kTLS). Handing the kernel record keys derived from the library's traffic secret is fine. Over QUIC the handshake is the library's and the packets are the QUIC implementation's - the framework's own or one it builds on. A record layer of the server's own - even one that calls the library's ciphers - is TLS of its own, and JSON written for the entry - code in its own directory rather than a published library - is JSON of its own: either makes the entry an engine. The entry uses the framework that way, in every tier and mode: its handlers get the request parsed by the framework and give back a status, headers and body for the framework to frame, and the framework is a published one - not a fork made for the entry. Nothing in the framework is shaped to the benchmark either: a path written for the benchmark's requests - keyed on its routes, headers or payloads - is the same whether it sits in the entry or in the framework.
 
-The three tiers grade one thing: **how proven the entry is in production.** Not ecosystem size, not feature count, not how many profiles it covers. Pick your best fit and it may be adjusted on review. Set it with `meta.json.type`.
+How fully the framework does that work is graded rather than gated. Routing with path parameters, a middleware pipeline, a request handed over whole - parameters, headers, a body buffered or streamed - and a response declared rather than assembled are the four [completeness](/docs/scoring/completeness/) axes, and each one the framework leaves to you takes 2.5% off its composite.
 
-- **Flagship** - proven in production. Real applications are built on it and operated on it at scale, and it is actively maintained. Whether it hands you a router and a middleware stack or a bare request callback makes no difference here.
-- **Emerging** - a genuine, working server that is not yet production-proven: young, niche, or without real deployments to point to.
-- **Experimental** - very new work that has not proved itself yet. Ranked alongside frameworks, but hidden by default on the leaderboard (opt-in via the type filter).
+## Coverage
+
+A framework entry subscribes to every scored profile of each family it enters, and has a result on each: a profile it subscribes to but serves nothing on is not covered. An entry that runs one HTTP/1.1 profile runs every profile the HTTP/1.1 composite counts for frameworks, and the same holds for HTTP/2, HTTP/3, the database profiles, gRPC, WebSocket and the gateways. The entry is every directory that shares its `display_name`, and [Composite Score](/docs/scoring/composite-score/) lists which profiles count; a new profile, at weight 0 in its first week, joins them when it starts to count. A new entry that cannot is an engine. Entries already on the board that cover less are accepted as they are for now.
+
+## Tiers
+
+The three tiers grade one thing: **how proven the entry is in production.** Pick your best fit and it may be adjusted on review. Set it with `meta.json.type`, and give the evidence for it in the pull request: for emerging and flagship, public evidence of production use by people beyond the framework's authors. A new entry whose pull request gives none is experimental.
+
+- **Flagship** - a reference framework of its language or technology: real applications are built on it and run in production by people beyond its authors, and it is actively maintained.
+- **Emerging** - a released, documented framework with some production use beyond its authors, short of being a reference.
+- **Experimental** - new or unproven work: no production use to point to yet, or an established framework running on a server - its `engine` in `meta.json` - that is itself experimental. Ranked alongside frameworks, but hidden by default on the leaderboard (opt-in via the type filter).
 
 All three are scored in the same framework normalization pool and can be combined on the leaderboard.
 
 ## Completeness
 
-Framework entries also declare **`completeness`** in `meta.json`: which of routing, middleware, the request it hands you and the response it builds the server does for you. Each one it leaves to you costs 2.5% of the whole composite, so a framework that does all four keeps its full score and one that does none keeps 90% of it. It is the counterweight to the open door above: a server can enter the framework tiers with nothing but an HTTP parser, but it competes there carrying the score of one.
+Framework entries also declare **`completeness`** in `meta.json`: which of routing, middleware, the request it hands you and the response it builds the server does for you. Each one it leaves to you costs 2.5% of the whole composite, so a framework that does all four keeps its full score and one that does none keeps 90% of it. A framework that routes without path parameters, or hands over a body only in raw chunks, is still a framework entry; it competes carrying the cost of what it leaves to you.
 
 What counts as done on each axis, how to declare it, and how the multiplier is computed are on the [Completeness](/docs/scoring/completeness/) page. Engine and infrastructure entries are not graded on it.
 
 ## Mode
 
-Every framework entry also declares a **mode** in `meta.json.mode` - how strictly it follows the implementation rules. The same framework can be submitted in either mode; tuned entries are marked with a ring on the leaderboard and ranked alongside standard ones.
+Every framework entry - flagship, emerging or experimental - also declares a **mode** in `meta.json.mode`: standard, or tuned, which is the same implementation with the framework configured and built beyond what Standard allows. The same framework can be submitted in either mode; tuned entries are marked with a ring on the leaderboard and ranked alongside standard ones. An entry is standard only when every Standard rule holds for it, and tuned when only the rules Tuned relaxes do not. A framework's standard and tuned entries are separate entries of the same tier, and a framework is not split into entries per profile.
 
 {{< cards >}}
   {{< card link="standard" title="Standard" subtitle="Default, production-style usage: documented framework APIs, production settings, and standard libraries." icon="shield-check" >}}
-  {{< card link="tuned" title="Tuned" subtitle="Non-default configs, experimental flags, and custom optimizations allowed." icon="adjustments" >}}
+  {{< card link="tuned" title="Tuned" subtitle="The same implementation as Standard, with the framework configured and built beyond production defaults." icon="adjustments" >}}
 {{< /cards >}}

@@ -89,6 +89,9 @@ public sealed class SiteStore
 
     public bool Has(string path) => _served.Files.ContainsKey(path);
 
+    /// <summary>The SHA-256 of what a path of the site holds, null where the site has nothing there.</summary>
+    public string Sha256Of(string path) => _served.Files.TryGetValue(path, out var entry) ? entry.Sha256 : null;
+
     /// <summary>The file served at a path - its Brotli copy for a client that takes br, where there is one - null where the site has none.</summary>
     public async ValueTask<SiteFile> OpenAsync(string path, bool brotli = false)
     {
