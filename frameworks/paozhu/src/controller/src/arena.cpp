@@ -5,13 +5,10 @@
 #include "types/arena_json.h"
 #include "json_reflect_headers.h"
 #include "types/arena_json_view.h"
-#include "gzip.h"
-#include "https_brotli.h"
 
 #include <asio/steady_timer.hpp>
 #include <asio/this_coro.hpp>
 #include <asio/use_awaitable.hpp>
-#include <zlib.h>
 
 #include <algorithm>
 #include <chrono>
@@ -345,40 +342,10 @@ asio::awaitable<std::string> arena_json(std::shared_ptr<httppeer> peer)
         rows.items.emplace_back(&b);
     }
 
-    // see frameworks/actix/src/main.rs L309
-    // Fastest compression: gzip Z_BEST_SPEED=1 / brotli quality=1
-    if (peer->state.br)
-    {
-        std::string body;
-        body.reserve(static_cast<std::size_t>(rows.count) * 150);
-        http::json_encode(body, rows, false);
-        if (http::brotli_encode(body, peer->output, 1))
-        {
-            peer->compress = 2;
-        }
-        else
-        {
-            peer->output = std::move(body);
-        }
-    }
-    else if (peer->state.gzip)
-    {
-        std::string body;
-        body.reserve(static_cast<std::size_t>(rows.count) * 150);
-        http::json_encode(body, rows, false);
-        if (http::compress(body.data(), body.size(), peer->output, Z_BEST_SPEED) == Z_OK)
-        {
-            peer->compress = 1;
-        }
-        else
-        {
-            peer->output = std::move(body);
-        }
-    }
-    else
-    {
-        http::json_encode(peer->output, rows, false);
-    }
+    // 压缩交给框架动态收口（http1loop / http2_compress_output）：
+    // br 走 PAOZHU_BROTLI_DYNAMIC_QUALITY 档，gzip 走 Z_DEFAULT_COMPRESSION，
+    // content_type 已在 application/json 白名单内，>100 字节自动压并置 peer->compress。
+    http::json_encode(peer->output, rows, false);
 
     co_return "";
 }
